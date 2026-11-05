@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
-import { BookOpen, Upload, Sparkles, X, Smartphone, ArrowRight } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { BookOpen, Upload, Sparkles, X, Smartphone, Loader2 } from 'lucide-react';
+import { ACCEPTED_FILE_TYPES, extractFromFile, ExtractedContent } from '../services/mediaExtraction';
 
 interface BookIngestModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onIngest: (title: string, content: string, inBackground?: boolean) => void;
+  onIngest: (title: string, content: string, inBackground?: boolean, extracted?: ExtractedContent) => void;
   companionName: string;
 }
 
@@ -35,40 +36,73 @@ export const BookIngestModal: React.FC<BookIngestModalProps> = ({
 }) => {
   const [bookTitle, setBookTitle] = useState('');
   const [bookContent, setBookContent] = useState('');
+  const [extracted, setExtracted] = useState<ExtractedContent | null>(null);
+  const [progress, setProgress] = useState<{ stage: string; percent?: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   if (!isOpen) return null;
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const reset = () => {
+    setBookTitle('');
+    setBookContent('');
+    setExtracted(null);
+    setProgress(null);
+    setError(null);
+  };
 
-    setBookTitle(file.name.replace(/\.[^/.]+$/, ''));
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const text = event.target?.result as string;
-      if (text) {
-        setBookContent(text);
-      }
-    };
-    reader.readAsText(file);
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    setExtracted(null);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setProgress({ stage: `Opening "${file.name}"…` });
+    try {
+      const result = await extractFromFile(file, (p) => setProgress({ stage: p.stage, percent: p.percent }), controller.signal);
+      const text = result.segments.map((s) => s.text).join('\n\n').trim();
+      if (!text) throw new Error(`I couldn't find anything readable in "${file.name}".`);
+      setExtracted(result);
+      setBookTitle(result.title);
+      setBookContent(text);
+    } catch (err: any) {
+      setError(err?.message || `Something went wrong reading "${file.name}".`);
+    } finally {
+      setProgress(null);
+      abortRef.current = null;
+    }
   };
 
   const handlePresetSelect = (preset: { title: string; excerpt: string }) => {
+    setExtracted(null);
     setBookTitle(preset.title);
     setBookContent(preset.excerpt);
   };
 
+  const submit = (inBackground: boolean) => {
+    if (!bookTitle.trim() || !bookContent.trim()) return;
+    // If the user edited the extracted text, learn the edited version instead.
+    const useExtracted =
+      extracted && extracted.segments.map((s) => s.text).join('\n\n').trim() === bookContent.trim() ? extracted : undefined;
+    onIngest(bookTitle.trim(), bookContent.trim(), inBackground, useExtracted ? { ...useExtracted, title: bookTitle.trim() } : undefined);
+    reset();
+    onClose();
+  };
+
   const handleImmediate = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bookTitle.trim() || !bookContent.trim()) return;
-    onIngest(bookTitle.trim(), bookContent.trim(), false);
-    onClose();
+    submit(false);
   };
 
   const handleBackground = (e: React.MouseEvent) => {
     e.preventDefault();
-    if (!bookTitle.trim() || !bookContent.trim()) return;
-    onIngest(bookTitle.trim(), bookContent.trim(), true);
+    submit(true);
+  };
+
+  const handleClose = () => {
+    abortRef.current?.abort();
     onClose();
   };
 
@@ -83,15 +117,15 @@ export const BookIngestModal: React.FC<BookIngestModalProps> = ({
             </div>
             <div>
               <h2 className="text-sm font-bold tracking-wider uppercase font-mono text-white">
-                Feed Literature to {companionName}
+                Teach {companionName} Anything
               </h2>
               <p className="text-xs text-slate-400">
-                Absorb philosophical texts and derive operative skills.
+                Any file: PDF, Word, Excel, PowerPoint, e-books, images, video, audio, code, text and more.
               </p>
             </div>
           </div>
           <button
-            onClick={onClose}
+            onClick={handleClose}
             className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-900 transition"
           >
             <X className="w-4 h-4" />
@@ -121,18 +155,39 @@ export const BookIngestModal: React.FC<BookIngestModalProps> = ({
           </div>
 
           {/* File Upload Trigger */}
-          <div className="relative border border-dashed border-slate-800 hover:border-cyan-500/60 rounded-xl p-2.5 text-center transition bg-slate-900/30 cursor-pointer">
+          <div className="relative border border-dashed border-slate-800 hover:border-cyan-500/60 rounded-xl p-3 text-center transition bg-slate-900/30 cursor-pointer">
             <input
               type="file"
-              accept=".txt,.md,.json,.csv"
+              accept={ACCEPTED_FILE_TYPES}
               onChange={handleFileUpload}
-              className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+              disabled={!!progress}
+              className="absolute inset-0 opacity-0 cursor-pointer w-full h-full disabled:cursor-wait"
             />
             <div className="flex items-center justify-center gap-2 text-xs text-cyan-400 font-mono">
-              <Upload className="w-3.5 h-3.5" />
-              <span>Upload Text File (.txt, .md, .json)</span>
+              {progress ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+              <span>{progress ? progress.stage : 'Upload any file'}</span>
             </div>
+            {progress?.percent !== undefined && (
+              <div className="mt-2 h-1 w-full rounded bg-slate-800 overflow-hidden">
+                <div className="h-full bg-cyan-500 transition-all" style={{ width: `${progress.percent}%` }} />
+              </div>
+            )}
+            {!progress && extracted && (
+              <p className="mt-1 text-[10px] text-emerald-400 font-mono">
+                Read "{extracted.fileName}"{extracted.detail ? ` (${extracted.detail})` : ''}
+              </p>
+            )}
           </div>
+          {progress && (
+            <button
+              type="button"
+              onClick={() => abortRef.current?.abort()}
+              className="text-[10px] font-mono text-slate-400 hover:text-white underline"
+            >
+              Stop
+            </button>
+          )}
+          {error && <p className="text-[11px] text-rose-400 font-mono">{error}</p>}
 
           {/* Book Title Input */}
           <div>
@@ -158,6 +213,7 @@ export const BookIngestModal: React.FC<BookIngestModalProps> = ({
               rows={4}
               value={bookContent}
               onChange={(e) => setBookContent(e.target.value)}
+              readOnly={!!progress}
               placeholder="Paste book text or philosophical passages here..."
               className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-cyan-400 resize-none"
               required

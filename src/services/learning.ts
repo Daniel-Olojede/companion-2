@@ -208,6 +208,9 @@ const KIND_LABEL: Record<SourceKind, string> = {
   subtitles: 'subtitles',
   web: 'web research',
   pasted: 'passage',
+  spreadsheet: 'spreadsheet',
+  image: 'image',
+  file: 'file',
 };
 
 export function kindLabel(kind: SourceKind): string {

@@ -30,17 +30,21 @@ export interface ExtractedContent {
 
 type ProgressFn = (p: ExtractionProgress) => void;
 
-const TEXT_EXT = ['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'log', 'xml', 'yaml', 'yml', 'tex', 'org', 'rst'];
+const TEXT_EXT = [
+  'txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'jsonl', 'log', 'xml', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'env',
+  'tex', 'bib', 'org', 'rst', 'adoc', 'asciidoc', 'textile', 'wiki', 'nfo', 'srt2', 'ics', 'vcf', 'eml', 'mbox', 'svg',
+  // source code
+  'js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'py', 'rb', 'php', 'java', 'kt', 'kts', 'swift', 'go', 'rs', 'c', 'h', 'cc', 'cpp',
+  'hpp', 'cs', 'fs', 'scala', 'dart', 'lua', 'pl', 'r', 'jl', 'm', 'sh', 'bash', 'zsh', 'ps1', 'bat', 'sql', 'graphql',
+  'css', 'scss', 'sass', 'less', 'vue', 'svelte', 'astro', 'ipynb', 'gradle', 'dockerfile', 'makefile', 'proto',
+];
+const SHEET_EXT = ['xlsx', 'xlsm', 'ods', 'numbers'];
+const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'heic', 'heif', 'tif', 'tiff', 'ico'];
 const VIDEO_EXT = ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'ogv', '3gp', 'mpeg', 'mpg', 'wmv', 'flv'];
 const AUDIO_EXT = ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac', 'weba', 'amr'];
 
-export const ACCEPTED_FILE_TYPES = [
-  '.pdf', '.docx', '.pptx', '.odt', '.epub', '.html', '.htm', '.rtf', '.srt', '.vtt',
-  ...TEXT_EXT.map((e) => `.${e}`),
-  ...VIDEO_EXT.map((e) => `.${e}`),
-  ...AUDIO_EXT.map((e) => `.${e}`),
-  'video/*', 'audio/*', 'text/*',
-].join(',');
+/** Every file type is accepted; unknown formats fall back to extracting any readable text. */
+export const ACCEPTED_FILE_TYPES = '*/*';
 
 function ext(name: string): string {
   return (name.split('.').pop() || '').toLowerCase();
@@ -55,7 +59,9 @@ export function detectKind(file: File): SourceKind | 'unknown' {
   const type = file.type || '';
   if (e === 'pdf' || type === 'application/pdf') return 'pdf';
   if (e === 'epub') return 'ebook';
-  if (['docx', 'pptx', 'odt', 'rtf', 'html', 'htm'].includes(e)) return 'document';
+  if (['docx', 'pptx', 'odt', 'odp', 'rtf', 'html', 'htm', 'xhtml', 'mht'].includes(e)) return 'document';
+  if (SHEET_EXT.includes(e)) return 'spreadsheet';
+  if (e !== 'svg' && (IMAGE_EXT.includes(e) || type.startsWith('image/'))) return 'image';
   if (e === 'srt' || e === 'vtt') return 'subtitles';
   if (VIDEO_EXT.includes(e) || type.startsWith('video/')) return 'video';
   if (AUDIO_EXT.includes(e) || type.startsWith('audio/')) return 'audio';
@@ -83,7 +89,7 @@ export async function extractFromFile(file: File, onProgress: ProgressFn, signal
       onProgress({ stage: 'Reading document…' });
       if (e === 'docx') return { ...base, kind, segments: [{ text: await extractDocx(file) }] };
       if (e === 'pptx') return { ...base, kind, ...(await extractPptx(file)) };
-      if (e === 'odt') return { ...base, kind, segments: [{ text: await extractOdt(file) }] };
+      if (e === 'odt' || e === 'odp') return { ...base, kind, segments: [{ text: await extractOdt(file) }] };
       if (e === 'rtf') return { ...base, kind, segments: [{ text: rtfToText(await file.text()) }] };
       return { ...base, kind, segments: [{ text: htmlToText(await file.text()) }] };
     case 'subtitles':
@@ -92,18 +98,302 @@ export async function extractFromFile(file: File, onProgress: ProgressFn, signal
     case 'video':
     case 'audio':
       return { ...base, kind, ...(await transcribeMedia(file, onProgress, signal)) };
+    case 'spreadsheet':
+      onProgress({ stage: 'Reading spreadsheet…' });
+      return { ...base, kind, ...(await extractSpreadsheet(file)) };
+    case 'image':
+      return { ...base, kind, ...(await extractImage(file, onProgress)) };
     case 'text':
       onProgress({ stage: 'Reading text…' });
       return { ...base, kind, segments: [{ text: await readText(file) }] };
-    default: {
-      // Unknown type: accept it if it looks like readable text.
-      const text = await readText(file);
-      const printable = text.slice(0, 2000).replace(/[\x20-\x7E\s -￿]/g, '').length;
-      if (!text.trim() || printable > 20) {
-        throw new Error(`"${file.name}" isn't a format I can read yet. Try a PDF, Word, EPUB, text, subtitle, video or audio file.`);
-      }
-      return { ...base, kind: 'text', segments: [{ text }] };
+    default:
+      onProgress({ stage: 'Looking for readable content…' });
+      return { ...base, ...(await extractAnything(file)) };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Universal fallback: any other file
+// ---------------------------------------------------------------------------
+
+function looksLikeText(sample: string): boolean {
+  if (!sample.trim()) return false;
+  const bad = sample.replace(/[\x20-\x7E\s -￼]/g, '').length + (sample.match(/�/g)?.length || 0);
+  return bad / sample.length < 0.02;
+}
+
+/** Pulls runs of human-readable characters out of a binary file (like the Unix `strings` tool). */
+function readableStrings(bytes: Uint8Array): string {
+  const decoded = new TextDecoder('utf-8', { fatal: false }).decode(bytes.length > 40_000_000 ? bytes.slice(0, 40_000_000) : bytes);
+  const runs = decoded.match(/[\p{L}\p{N}\p{P}\p{Zs}]{6,}/gu) || [];
+  return runs
+    .map((r) => r.trim())
+    .filter((r) => (r.match(/\p{L}{3,}/gu) || []).length >= 2)
+    .join('\n');
+}
+
+async function extractAnything(file: File): Promise<{ kind: SourceKind; segments: TextSegment[]; detail?: string }> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const head = new TextDecoder('utf-8', { fatal: false }).decode(bytes.slice(0, 4000));
+
+  // Plain text with an unfamiliar extension
+  if (looksLikeText(head)) {
+    const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    if (/^\s*</.test(text) && /<\/?(html|body|p|div)\b/i.test(text.slice(0, 3000))) {
+      return { kind: 'document', segments: [{ text: htmlToText(text) }] };
     }
+    return { kind: 'text', segments: [{ text }] };
+  }
+
+  // ZIP-based formats (Office, OpenDocument, archives): read every text/XML entry
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
+    try {
+      const JSZip = (await import('jszip')).default;
+      const zip = await JSZip.loadAsync(bytes);
+      const segments: TextSegment[] = [];
+      for (const name of Object.keys(zip.files).sort()) {
+        const entry = zip.files[name];
+        if (entry.dir || segments.length > 400) continue;
+        const e = ext(name);
+        if (!['xml', 'html', 'htm', 'xhtml', ...TEXT_EXT].includes(e)) continue;
+        const raw = await entry.async('string');
+        const text = ['xml', 'html', 'htm', 'xhtml'].includes(e) ? decodeEntities(raw.replace(/<[^>]+>/g, ' ')) : raw;
+        if (text.replace(/\s+/g, ' ').trim().length > 20) segments.push({ text, locator: name });
+      }
+      if (segments.length) return { kind: 'document', segments, detail: `${segments.length} parts read from archive` };
+    } catch {
+      /* not a readable zip, fall through */
+    }
+  }
+
+  const strings = readableStrings(bytes);
+  if (strings.split(/\s+/).length >= 15) {
+    return { kind: 'file', segments: [{ text: strings }], detail: 'readable text recovered from file' };
+  }
+
+  const size = file.size > 1048576 ? `${(file.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+  return {
+    kind: 'file',
+    segments: [
+      {
+        text: `The user shared a file named "${file.name}" (${file.type || ext(file.name).toUpperCase() || 'unknown type'}, ${size}). It contains no human-readable text, so only its name and type are known.`,
+      },
+    ],
+    detail: 'no readable text inside',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Spreadsheets (.xlsx, .ods)
+// ---------------------------------------------------------------------------
+
+async function extractSpreadsheet(file: File): Promise<{ segments: TextSegment[]; detail?: string }> {
+  const e = ext(file.name);
+  let zip: any;
+  try {
+    zip = await loadZip(file);
+  } catch {
+    const fallback = await extractAnything(file);
+    return { segments: fallback.segments, detail: fallback.detail };
+  }
+  const segments: TextSegment[] = [];
+
+  if (e === 'ods') {
+    const xml = (await zip.file('content.xml')?.async('string')) || '';
+    for (const table of xml.split(/<\/table:table>/)) {
+      const name = table.match(/<table:table [^>]*table:name="([^"]+)"/)?.[1];
+      const rows = table
+        .split(/<\/table:table-row>/)
+        .map((row: string) =>
+          [...row.matchAll(/<table:table-cell[^>]*>([\s\S]*?)<\/table:table-cell>/g)]
+            .map((c) => decodeEntities(c[1].replace(/<text:p[^>]*>/g, ' ').replace(/<[^>]+>/g, '')).trim())
+            .join(' | ')
+        )
+        .filter((r: string) => r.replace(/[|\s]/g, ''));
+      if (rows.length) segments.push({ text: rows.join('\n'), locator: name ? `sheet ${decodeEntities(name)}` : undefined });
+    }
+  } else {
+    const shared = xmlText((await zip.file('xl/sharedStrings.xml')?.async('string')) || '', 'si');
+    const workbook = (await zip.file('xl/workbook.xml')?.async('string')) || '';
+    const sheetNames = [...workbook.matchAll(/<sheet\b[^>]*name="([^"]+)"/g)].map((m) => decodeEntities(m[1]));
+    const sheets = Object.keys(zip.files)
+      .filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n))
+      .sort((a, b) => +a.match(/(\d+)\.xml$/)![1] - +b.match(/(\d+)\.xml$/)![1]);
+
+    for (let i = 0; i < sheets.length; i++) {
+      const xml: string = await zip.file(sheets[i])!.async('string');
+      const rows: string[] = [];
+      for (const row of xml.split(/<\/row>/)) {
+        const cells: string[] = [];
+        for (const c of row.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+          const attrs = c[1];
+          const inner = c[2] || '';
+          const v = inner.match(/<v>([\s\S]*?)<\/v>/)?.[1];
+          let value = '';
+          if (/t="s"/.test(attrs) && v !== undefined) value = shared[+v] || '';
+          else if (/t="inlineStr"/.test(attrs)) value = xmlText(inner, 't').join('');
+          else if (v !== undefined) value = decodeEntities(v);
+          if (value.trim()) cells.push(value.trim());
+        }
+        if (cells.length) rows.push(cells.join(' | '));
+        if (rows.length > 20000) break;
+      }
+      if (rows.length) segments.push({ text: rows.join('\n'), locator: `sheet ${sheetNames[i] || i + 1}` });
+    }
+  }
+  if (!segments.length) {
+    const fallback = await extractAnything(file);
+    return { segments: fallback.segments, detail: fallback.detail };
+  }
+  return { segments, detail: `${segments.length} sheet${segments.length === 1 ? '' : 's'}` };
+}
+
+// ---------------------------------------------------------------------------
+// Images: read text and describe them online, or caption them on-device offline
+// ---------------------------------------------------------------------------
+
+async function imageToJpeg(file: File, maxSide: number): Promise<{ blob: Blob; width: number; height: number } | null> {
+  try {
+    let source: CanvasImageSource;
+    let w: number;
+    let h: number;
+    try {
+      const bmp = await createImageBitmap(file);
+      source = bmp;
+      w = bmp.width;
+      h = bmp.height;
+    } catch {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.src = url;
+      try {
+        await img.decode();
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      source = img;
+      w = img.naturalWidth;
+      h = img.naturalHeight;
+    }
+    const scale = Math.min(1, maxSide / Math.max(w, h));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
+    return blob ? { blob, width: w, height: h } : null;
+  } catch {
+    return null;
+  }
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function describeImageOnline(jpeg: Blob, fileName: string): Promise<string | null> {
+  if (!navigator.onLine) return null;
+  try {
+    const res = await fetch('/api/describe-image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageBase64: await blobToBase64(jpeg), mimeType: 'image/jpeg', fileName }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return typeof data?.text === 'string' && data.text.trim() ? data.text.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+let visionWorker: Worker | null = null;
+
+/** Downloads the on-device image model ahead of time so images can be learned offline. */
+export function prepareVisionModel(): Promise<void> {
+  if (!visionWorker) {
+    visionWorker = new Worker(new URL('../workers/vision.worker.ts', import.meta.url), { type: 'module' });
+  }
+  const w = visionWorker;
+  return new Promise((resolve, reject) => {
+    const handler = (e: MessageEvent) => {
+      if (e.data.type === 'ready') {
+        w.removeEventListener('message', handler);
+        resolve();
+      } else if (e.data.type === 'error' && e.data.id === 'load') {
+        w.removeEventListener('message', handler);
+        reject(new Error(e.data.message));
+      }
+    };
+    w.addEventListener('message', handler);
+    w.postMessage({ type: 'load' });
+  });
+}
+let visionMsgId = 0;
+function captionOnDevice(jpeg: Blob, onProgress: ProgressFn): Promise<string> {
+  if (!visionWorker) {
+    visionWorker = new Worker(new URL('../workers/vision.worker.ts', import.meta.url), { type: 'module' });
+  }
+  const w = visionWorker;
+  const id = ++visionMsgId;
+  return new Promise((resolve, reject) => {
+    const handler = (e: MessageEvent) => {
+      const m = e.data;
+      if (m.type === 'load-progress' && m.total > 0) {
+        const pct = Math.min(100, Math.round((m.loaded / m.total) * 100));
+        onProgress({
+          stage: `Downloading image model (one time only): ${(m.loaded / 1048576).toFixed(0)} / ${(m.total / 1048576).toFixed(0)} MB`,
+          percent: pct,
+        });
+      } else if (m.id === id && m.type === 'result') {
+        w.removeEventListener('message', handler);
+        resolve(m.text);
+      } else if (m.id === id && m.type === 'error') {
+        w.removeEventListener('message', handler);
+        reject(new Error(m.message));
+      }
+    };
+    w.addEventListener('message', handler);
+    w.postMessage({ type: 'caption', id, image: jpeg });
+  });
+}
+
+async function extractImage(file: File, onProgress: ProgressFn): Promise<{ segments: TextSegment[]; detail?: string }> {
+  onProgress({ stage: 'Looking at the image…' });
+  const jpeg = await imageToJpeg(file, 1600);
+  if (!jpeg) {
+    return {
+      segments: [{ text: `The user shared an image named "${file.name}", but this device cannot open its format to look at it.` }],
+      detail: 'image format not viewable on this device',
+    };
+  }
+  const dims = `${jpeg.width}×${jpeg.height}`;
+
+  onProgress({ stage: 'Reading text and details in the image…' });
+  const online = await describeImageOnline(jpeg.blob, file.name);
+  if (online) return { segments: [{ text: online }], detail: `${dims} image, read online` };
+
+  onProgress({ stage: 'Describing the image on-device…' });
+  try {
+    const small = (await imageToJpeg(file, 512))?.blob || jpeg.blob;
+    const caption = await captionOnDevice(small, onProgress);
+    return {
+      segments: [{ text: `Image "${file.name}" (${dims}). What it shows: ${caption.replace(/\s+/g, ' ').trim()}.` }],
+      detail: `${dims} image, described on-device`,
+    };
+  } catch {
+    if (!navigator.onLine) {
+      throw new Error('To learn from images offline I need my image model. Connect to the internet once and add any image to download it.');
+    }
+    throw new Error(`I couldn't look at "${file.name}" right now. Please try again.`);
   }
 }
 

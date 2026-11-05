@@ -6,7 +6,7 @@
  * device, survives reloads and is fully usable with no internet connection.
  */
 
-export type SourceKind = 'pdf' | 'document' | 'ebook' | 'text' | 'video' | 'audio' | 'subtitles' | 'web' | 'pasted';
+export type SourceKind = 'pdf' | 'document' | 'ebook' | 'text' | 'video' | 'audio' | 'subtitles' | 'web' | 'pasted' | 'spreadsheet' | 'image' | 'file';
 
 export interface KnowledgeSource {
   id: string;

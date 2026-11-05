@@ -1,4 +1,5 @@
 import { CompanionIdentity } from '../types';
+import { capabilitiesSummary } from './capabilities';
 
 export interface ChatTurn {
   role: 'user' | 'companion';
@@ -13,7 +14,8 @@ export interface ChatTurn {
 export async function fetchCompanionReply(
   userInput: string,
   identity: CompanionIdentity,
-  history: ChatTurn[]
+  history: ChatTurn[],
+  knowledge: { title: string; kind: string; locator?: string; text: string }[] = []
 ): Promise<string | null> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
 
@@ -26,6 +28,8 @@ export async function fetchCompanionReply(
       body: JSON.stringify({
         userInput,
         history,
+        knowledge,
+        capabilities: capabilitiesSummary(identity.name),
         companionIdentity: {
           name: identity.name,
           archetype: identity.archetype,
