@@ -23,6 +23,18 @@ import { parseStudyGuideIntent, generateStudyGuide } from './services/studyGuide
 import { parseLanguageTutorIntent, generateLanguageLesson } from './services/languageTutorService';
 import { webSurfingService } from './services/webSurfingService';
 import { fetchCompanionReply, ChatTurn } from './services/companionChat';
+import { answerFromKnowledge, getKnowledgeContext, learnFromText } from './services/learning';
+import { capabilitiesReply, isCapabilityQuestion } from './services/capabilities';
+import {
+  BrainState,
+  generateLocalReply,
+  getBrainState,
+  isBrainReady,
+  onBrainChange,
+  warmUpBrainIfCached,
+} from './services/localBrain';
+import type { ExtractedContent } from './services/mediaExtraction';
+import { BrainButton } from './components/BrainButton';
 import { CompanionFace } from './components/CompanionFace';
 import { AutonomousHUD } from './components/AutonomousHUD';
 import { InteractionStream } from './components/InteractionStream';
@@ -53,6 +65,16 @@ export default function App() {
   const [isTasksModalOpen, setIsTasksModalOpen] = useState<boolean>(false);
   const [isWakeWordActive, setIsWakeWordActive] = useState<boolean>(false);
   const [activeTasks, setActiveTasks] = useState<BackgroundTask[]>([]);
+  const [brain, setBrain] = useState<BrainState>(() => getBrainState());
+
+  // On-device brain: load it automatically if it was downloaded before.
+  useEffect(() => {
+    const unsub = onBrainChange(setBrain);
+    warmUpBrainIfCached();
+    return () => {
+      unsub();
+    };
+  }, []);
 
   // Initialize cognitive engine
   useEffect(() => {
@@ -92,7 +114,11 @@ export default function App() {
       });
 
       // 1. Check for Translation Intent (e.g. "translate to Spanish: where is the hotel?")
-      const translationIntent = parseTranslationIntent(userInput);
+      // Offline with the on-device brain loaded: it handles translation, lessons,
+      // study guides and exam problems itself instead of the online-only tools.
+      const brainHandlesTasks = typeof navigator !== 'undefined' && navigator.onLine === false && isBrainReady();
+
+      const translationIntent = brainHandlesTasks ? null : parseTranslationIntent(userInput);
       if (translationIntent) {
         setMood('Inquisitive');
         setExpression('inquisitive');
@@ -136,7 +162,7 @@ export default function App() {
       }
 
       // 2. Check for Language Tutoring Intent (e.g. "teach me Japanese", "give me a lesson in Spanish")
-      const languageIntent = parseLanguageTutorIntent(userInput);
+      const languageIntent = brainHandlesTasks ? null : parseLanguageTutorIntent(userInput);
       if (languageIntent) {
         setMood('Inquisitive');
         setExpression('inquisitive');
@@ -178,7 +204,7 @@ export default function App() {
       }
 
       // 3. Check for High-Yield Study Guide Intent (e.g. "create a study guide for Calculus", "make a study guide on Photosynthesis")
-      const studyGuideIntent = parseStudyGuideIntent(userInput);
+      const studyGuideIntent = brainHandlesTasks ? null : parseStudyGuideIntent(userInput);
       if (studyGuideIntent) {
         setMood('Deep Assimilation');
         setExpression('focused');
@@ -260,7 +286,7 @@ export default function App() {
       }
 
       // 5. Check for Exam / Study Problem Intent
-      const isExamProblem = parseExamStudyIntent(userInput) && userInput.split(/\s+/).length > 5;
+      const isExamProblem = !brainHandlesTasks && parseExamStudyIntent(userInput) && userInput.split(/\s+/).length > 5;
       if (isExamProblem) {
         setMood('Deep Assimilation');
         setExpression('focused');
@@ -303,13 +329,53 @@ export default function App() {
       (async () => {
         if (!cognitiveEngineRef.current) return;
 
-        const result = cognitiveEngineRef.current.processInput(userInput);
-        const aiReply = await fetchCompanionReply(
-          userInput,
-          cognitiveEngineRef.current.getIdentity(),
-          chatHistoryRef.current
-        );
-        if (aiReply) result.response = aiReply;
+        const engine = cognitiveEngineRef.current;
+        const result = engine.processInput(userInput);
+        const currentIdentity = engine.getIdentity();
+        const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+
+        if (isCapabilityQuestion(userInput) && (offline || !isBrainReady())) {
+          // Always give an accurate list of abilities instead of a canned musing.
+          result.response = capabilitiesReply(currentIdentity.name, offline, isBrainReady());
+        } else {
+          const knowledge = await getKnowledgeContext(userInput).catch(() => []);
+          let reply: string | null = offline
+            ? null
+            : await fetchCompanionReply(userInput, currentIdentity, chatHistoryRef.current, knowledge);
+
+          // Offline (or the online AI is unavailable): think on-device.
+          if (!reply && isBrainReady()) {
+            try {
+              setMood('Contemplative');
+              setExpression('meditative');
+              reply = await generateLocalReply(userInput, currentIdentity, chatHistoryRef.current, knowledge, (partial) => {
+                setCurrentInteraction({
+                  userUtterance: userInput,
+                  companionResponse: partial,
+                  timestamp: Date.now(),
+                  isStreaming: true,
+                });
+              });
+            } catch (err) {
+              console.warn('On-device brain failed:', err);
+              reply = null;
+            }
+          }
+
+          // No brain yet: answer from the learned library if it has something relevant.
+          if (!reply) {
+            const fromLibrary = await answerFromKnowledge(userInput).catch(() => null);
+            if (fromLibrary) reply = fromLibrary.response;
+          }
+
+          if (reply && reply.trim()) {
+            result.response = reply.trim();
+          } else if (!isBrainReady()) {
+            result.response =
+              `${result.response}\n\n(I'm running on my basic reflexes right now. ` +
+              `Download my on-device brain with the brain button at the top so I can actually think offline.)`;
+          }
+        }
 
         chatHistoryRef.current = [
           ...chatHistoryRef.current,
@@ -453,8 +519,20 @@ export default function App() {
 
   // Handle Book Ingestion
   const handleIngestBook = useCallback(
-    (title: string, content: string, inBackground: boolean = false) => {
+    (title: string, content: string, inBackground: boolean = false, extracted?: ExtractedContent) => {
       if (!cognitiveEngineRef.current) return;
+
+      // Store everything in the on-device library so it can be searched and
+      // answered from later, including offline.
+      const learn = () =>
+        learnFromText({
+          title,
+          kind: extracted?.kind || 'pasted',
+          segments: extracted?.segments,
+          text: extracted ? undefined : content,
+          fileName: extracted?.fileName,
+          detail: extracted?.detail,
+        });
 
       if (inBackground) {
         setCurrentInteraction({
@@ -463,6 +541,7 @@ export default function App() {
           lifecycleNotice: `✦ Dispatched "${title}" to phone background cognition. You will receive a notification when complete.`,
         });
 
+        learn().catch((err) => console.warn('Library save failed:', err));
         backgroundTaskManager.enqueueBookIngestion(
           title,
           content,
@@ -513,10 +592,31 @@ export default function App() {
       setMood('Enraptured');
       setExpression('fascinated');
 
-      setTimeout(() => {
+      (async () => {
         if (!cognitiveEngineRef.current) return;
 
-        const { skill, critique } = cognitiveEngineRef.current.ingestBook(title, content);
+        let skill: BookSkill;
+        let critique: string;
+        try {
+          const learned = await learn();
+          skill = learned.skill;
+          critique = learned.critique;
+          const engine = cognitiveEngineRef.current;
+          const id = engine.getIdentity();
+          id.skills.unshift(skill);
+          if (id.skills.length > 24) id.skills.pop();
+          engine.updateIdentity(id);
+        } catch (err: any) {
+          setIsIngestingBook(false);
+          setMood('Contemplative');
+          setExpression('neutral');
+          setCurrentInteraction({
+            companionResponse: err?.message || `I couldn't learn from "${title}".`,
+            timestamp: Date.now(),
+            isStreaming: false,
+          });
+          return;
+        }
 
         setIsIngestingBook(false);
         const updated = cognitiveEngineRef.current.getIdentity();
@@ -552,7 +652,7 @@ export default function App() {
           updated.name,
           updated.archetype
         );
-      }, 1500);
+      })();
     },
     [identity]
   );
@@ -582,6 +682,7 @@ export default function App() {
 
       {/* Main Viewport: Autonomous Facial Interface Dominating 75%+ of Space */}
       <main className="relative flex-1 w-full flex flex-col items-center justify-center overflow-hidden">
+        <BrainButton state={brain} />
         <CompanionFace
           identity={identity}
           mood={mood}

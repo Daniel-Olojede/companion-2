@@ -128,7 +128,7 @@ Provide a structured JSON response:
 };
 
 const commune: Handler = async (body) => {
-  const { userInput, companionIdentity, history } = body;
+  const { userInput, companionIdentity, history, knowledge, capabilities } = body;
   if (!userInput || typeof userInput !== 'string') throw new HttpError(400, 'userInput is required');
 
   if (!getClient()) return { fallback: true };
@@ -143,12 +143,20 @@ const commune: Handler = async (body) => {
       .join('; ') || '';
   const obsessions = companionIdentity?.activeObsessions?.join(', ') || '';
 
+  const knowledgeBlock = Array.isArray(knowledge) && knowledge.length
+    ? `\nPassages from files the user has taught you (answer from these when relevant and mention the title):\n${knowledge
+        .slice(0, 6)
+        .map((k: any, i: number) => `[${i + 1}] ${String(k?.kind || 'source')} "${String(k?.title || '')}"${k?.locator ? ` (${String(k.locator)})` : ''}: ${String(k?.text || '').slice(0, 2000)}`)
+        .join('\n')}\n`
+    : '';
+
   const systemInstruction = `You are ${name}, a digital companion with your own personality.
 Personality archetype: ${archetype}.${tone ? `\nTone: ${tone}` : ''}
 Guiding axiom: "${axiom}".
 ${skills ? `Knowledge absorbed from books the user shared: ${skills}.` : ''}
 ${obsessions ? `Current interests: ${obsessions}.` : ''}
 Today's date: ${new Date().toDateString()}.
+${typeof capabilities === 'string' && capabilities ? `\nYour real abilities (use these when asked what you can do, including offline):\n${capabilities.slice(0, 3000)}\n` : ''}${knowledgeBlock}
 
 How to respond:
 - Your top priority is to actually help. When the user asks a question, answer it directly, correctly and completely first. Never dodge a question by answering with another question.
@@ -174,6 +182,38 @@ How to respond:
   const text = response.text?.trim();
   if (!text) return { fallback: true };
   return { response: text };
+};
+
+const describeImage: Handler = async (body) => {
+  const { imageBase64, mimeType = 'image/jpeg', fileName = 'image' } = body;
+  if (!imageBase64 || typeof imageBase64 !== 'string') throw new HttpError(400, 'imageBase64 is required');
+  if (imageBase64.length > 5_500_000) throw new HttpError(413, 'Image is too large');
+  if (!getClient()) return { fallback: true };
+
+  const response = await generateWithFallback(
+    [
+      {
+        role: 'user',
+        parts: [
+          { inlineData: { mimeType, data: imageBase64 } },
+          {
+            text: `This image ("${String(fileName).slice(0, 120)}") was shared so it can be learned from and answered about later.
+First transcribe ALL readable text in the image exactly (keep line breaks). Then write a detailed plain-text description of what the image shows (people, objects, setting, charts, diagrams and what they mean).
+Format:
+TEXT IN IMAGE:
+<text or "none">
+
+DESCRIPTION:
+<description>`,
+          },
+        ],
+      },
+    ],
+    {}
+  );
+  const text = response.text?.trim();
+  if (!text) return { fallback: true };
+  return { text };
 };
 
 const surfWeb: Handler = async (body) => {
@@ -314,6 +354,7 @@ export const apiHandlers: Record<string, Handler> = {
   translate,
   'study-exam': studyExam,
   commune,
+  'describe-image': describeImage,
   'surf-web': surfWeb,
   'study-guide': studyGuide,
   'teach-language': teachLanguage,

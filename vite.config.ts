@@ -55,6 +55,19 @@ export default defineConfig(() => {
           navigateFallback: '/index.html',
           // API calls are optional online enhancements; never answer them with the app shell.
           navigateFallbackDenylist: [/^\/api\//, /^\/\.netlify\//],
+          // The on-device AI runtime (used by the offline brain, speech and image
+          // models) is fetched from a CDN once and then served from cache offline.
+          runtimeCaching: [
+            {
+              urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/npm\/onnxruntime-web@.*/,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'onnx-runtime',
+                expiration: { maxEntries: 20 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+          ],
         },
         devOptions: {
           enabled: true,
