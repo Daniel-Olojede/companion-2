@@ -1,12 +1,14 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { CurrentInteraction, CompanionIdentity } from '../types';
-import { ArrowUp, Mic, MicOff } from 'lucide-react';
+import { ArrowUp, Mic, MicOff, Plus, Square } from 'lucide-react';
 
 interface InteractionStreamProps {
   currentInteraction: CurrentInteraction | null;
   identity: CompanionIdentity;
   isProcessing: boolean;
   onSendMessage: (text: string) => void;
+  onAttach?: () => void;
+  onStop?: () => void;
 }
 
 export const InteractionStream: React.FC<InteractionStreamProps> = ({
@@ -14,12 +16,27 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
   identity,
   isProcessing,
   onSendMessage,
+  onAttach,
+  onStop,
 }) => {
   const [inputText, setInputText] = useState('');
   const [isListening, setIsListening] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const recognitionRef = useRef<any>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const stickToBottom = useRef(true);
+
+  // Keep the newest words in view while a reply streams in, unless the user
+  // has scrolled up to read something.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
+  }, [currentInteraction?.companionResponse]);
+  useEffect(() => {
+    stickToBottom.current = true;
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [currentInteraction?.userUtterance]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -105,7 +122,17 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
                   <span>Synthesizing {currentInteraction.activeSkillInvoked}</span>
                 </div>
               )}
-              <p className="whitespace-pre-wrap font-light">{currentInteraction.companionResponse}</p>
+              <div
+                ref={scrollRef}
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+                }}
+                className="max-h-[42vh] overflow-y-auto overscroll-contain select-text"
+                style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
+              >
+                <p className="whitespace-pre-wrap font-light break-words">{currentInteraction.companionResponse}</p>
+              </div>
             </div>
           </div>
         ) : isProcessing ? (
@@ -124,13 +151,24 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
         onSubmit={handleSubmit}
         className="relative flex items-center rounded-2xl bg-slate-950/60 border border-slate-800/70 focus-within:border-cyan-500/50 backdrop-blur-lg px-3 py-1.5 transition shadow-lg shadow-black/40"
       >
+        {onAttach && (
+          <button
+            type="button"
+            onClick={onAttach}
+            aria-label="Teach me from a file"
+            title="Teach me from a file, video or photo"
+            className="p-1.5 mr-1 rounded-lg text-slate-400 hover:text-white shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+        )}
         <input
           ref={inputRef}
           type="text"
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
           disabled={isProcessing}
-          placeholder={`Commune with ${identity.name}...`}
+          placeholder={`Talk to ${identity.name}…`}
           className="w-full bg-transparent text-white placeholder-slate-500 text-sm focus:outline-none py-1.5 pl-1 pr-2 disabled:opacity-40"
         />
 
@@ -150,6 +188,16 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
             </button>
           )}
 
+          {isProcessing && onStop ? (
+          <button
+            type="button"
+            onClick={onStop}
+            aria-label="Stop"
+            className="w-7 h-7 rounded-xl flex items-center justify-center bg-slate-700 text-white"
+          >
+            <Square className="w-3.5 h-3.5" />
+          </button>
+          ) : (
           <button
             type="submit"
             disabled={!inputText.trim() || isProcessing}
@@ -161,6 +209,7 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
           >
             <ArrowUp className="w-4 h-4 text-slate-950 font-bold" />
           </button>
+          )}
         </div>
       </form>
     </div>

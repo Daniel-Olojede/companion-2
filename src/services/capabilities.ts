@@ -11,6 +11,8 @@ export const OFFLINE_CAPABILITIES = [
   'Summarise anything you have given me: just ask "summarise <title>".',
   'Reason through maths and logic problems step by step, explain concepts, translate, write study notes and teach language phrases (with my on-device brain).',
   'Speak my replies aloud with your device voices and listen for my name hands-free.',
+  'Be your personal assistant: reminders and timers ("remind me in 20 minutes to…"), a to-do list, notes, a journal, a calculator, unit conversions, the time and date.',
+  'Remember things about you ("remember that…") and use them to tailor my answers.',
 ];
 
 export const ONLINE_ONLY_CAPABILITIES = [
@@ -44,7 +46,9 @@ export function capabilitiesReply(name: string, offline: boolean, brainReady: bo
   if (!brainReady) {
     lines.push(
       '',
-      `My on-device brain isn't downloaded yet, so offline I can only answer from what I've learned. Tap the brain button at the top while you're connected to download it once (about 500 MB), then I can think, reason and talk properly offline. The same download also fetches my speech and image models.`
+      offline
+        ? `My on-device brain hasn't finished downloading yet. I'll fetch it automatically the next time you're online; until then my assistant tools and library still work.`
+        : `My on-device brain is still downloading in the background. Once it's done I can think and talk properly offline.`
     );
   }
   return lines.join('\n');

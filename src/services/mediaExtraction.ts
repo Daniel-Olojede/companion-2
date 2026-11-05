@@ -9,6 +9,8 @@
  */
 import type { SourceKind } from './knowledgeStore';
 import type { TextSegment } from './learning';
+import { isLowEndDevice } from './deviceProfile';
+import { releaseBrain, warmUpBrainIfCached } from './localBrain';
 
 export interface ExtractionProgress {
   stage: string;
@@ -74,7 +76,32 @@ export function isMediaFile(file: File): boolean {
   return k === 'video' || k === 'audio';
 }
 
+/**
+ * On phones with little memory only one AI model can be loaded at a time, so
+ * the brain is put to sleep while a video, audio or image model works, and
+ * that model is unloaded again afterwards.
+ */
 export async function extractFromFile(file: File, onProgress: ProgressFn, signal?: AbortSignal): Promise<ExtractedContent> {
+  const kind = detectKind(file);
+  const usesModel = kind === 'video' || kind === 'audio' || kind === 'image';
+  if (!usesModel || !isLowEndDevice()) return extractFromFileInner(file, onProgress, signal);
+  releaseBrain();
+  try {
+    return await extractFromFileInner(file, onProgress, signal);
+  } finally {
+    unloadMediaModels();
+    warmUpBrainIfCached();
+  }
+}
+
+/** Frees the memory used by the speech and image models. */
+export function unloadMediaModels(): void {
+  resetWorker();
+  visionWorker?.terminate();
+  visionWorker = null;
+}
+
+async function extractFromFileInner(file: File, onProgress: ProgressFn, signal?: AbortSignal): Promise<ExtractedContent> {
   const kind = detectKind(file);
   const base = { title: titleFromFileName(file.name), fileName: file.name };
   const e = ext(file.name);

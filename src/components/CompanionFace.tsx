@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CompanionIdentity, CompanionMood, FacialExpression } from '../types';
+import { isLowEndDevice } from '../services/deviceProfile';
 
 interface CompanionFaceProps {
   identity: CompanionIdentity;
@@ -25,13 +26,21 @@ export const CompanionFace: React.FC<CompanionFaceProps> = ({
   const [microSaccade, setMicroSaccade] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isHovered, setIsHovered] = useState<boolean>(false);
 
-  // Smooth gaze tracking
+  // Smooth gaze tracking + ambient breathing in ONE throttled loop.
+  // Re-rendering the face every animation frame froze low-end phones, so this
+  // runs at ~24 fps (~12 fps on low-memory devices) and skips idle frames.
   useEffect(() => {
     let targetX = 0;
     let targetY = 0;
     let currentX = 0;
     let currentY = 0;
+    let lastX = 0;
+    let lastY = 0;
+    let t = 0;
+    let last = 0;
+    let lastPulse = 0;
     let animFrame: number;
+    const frameMs = isLowEndDevice() ? 80 : 42;
 
     const handleMouseMove = (e: MouseEvent) => {
       const { innerWidth, innerHeight } = window;
@@ -47,16 +56,29 @@ export const CompanionFace: React.FC<CompanionFaceProps> = ({
       }
     };
 
-    const updateGaze = () => {
-      currentX += (targetX - currentX) * 0.08;
-      currentY += (targetY - currentY) * 0.08;
-      setGaze({ x: currentX, y: currentY });
-      animFrame = requestAnimationFrame(updateGaze);
+    const loop = (now: number) => {
+      animFrame = requestAnimationFrame(loop);
+      if (now - last < frameMs) return;
+      const dt = Math.min(4, (now - last) / 16.7);
+      last = now;
+      currentX += (targetX - currentX) * Math.min(1, 0.08 * dt);
+      currentY += (targetY - currentY) * Math.min(1, 0.08 * dt);
+      t += 0.02 * dt;
+      const pulse = Math.sin(t) * 0.5 + 0.5;
+      if (Math.abs(currentX - lastX) > 0.004 || Math.abs(currentY - lastY) > 0.004) {
+        lastX = currentX;
+        lastY = currentY;
+        setGaze({ x: currentX, y: currentY });
+      }
+      if (Math.abs(pulse - lastPulse) > 0.02) {
+        lastPulse = pulse;
+        setAmbientPulse(pulse);
+      }
     };
 
     window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('touchmove', handleTouchMove);
-    animFrame = requestAnimationFrame(updateGaze);
+    window.addEventListener('touchmove', handleTouchMove, { passive: true });
+    animFrame = requestAnimationFrame(loop);
 
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
@@ -98,19 +120,6 @@ export const CompanionFace: React.FC<CompanionFaceProps> = ({
 
     triggerSaccade();
     return () => clearTimeout(interval);
-  }, []);
-
-  // Ambient breathing loop
-  useEffect(() => {
-    let frame: number;
-    let t = 0;
-    const loop = () => {
-      t += 0.02;
-      setAmbientPulse(Math.sin(t) * 0.5 + 0.5);
-      frame = requestAnimationFrame(loop);
-    };
-    frame = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(frame);
   }, []);
 
   const primaryColor = identity.preferences.themeAuraHex || '#38bdf8';

@@ -27,19 +27,22 @@ import { answerFromKnowledge, getKnowledgeContext, learnFromText } from './servi
 import { capabilitiesReply, isCapabilityQuestion } from './services/capabilities';
 import {
   BrainState,
+  autoPrepareBrain,
   generateLocalReply,
   getBrainState,
   isBrainReady,
   onBrainChange,
-  warmUpBrainIfCached,
+  retryBrain,
+  stopLocalReply,
 } from './services/localBrain';
+import { runOfflineTool, startReminderLoop } from './services/offlineTools';
+import { isOnboarded, loadUserProfile } from './services/userProfile';
+import { Onboarding, brainProgressLabel } from './components/Onboarding';
 import type { ExtractedContent } from './services/mediaExtraction';
-import { BrainButton } from './components/BrainButton';
 import { CompanionFace } from './components/CompanionFace';
 import { AutonomousHUD } from './components/AutonomousHUD';
 import { InteractionStream } from './components/InteractionStream';
 import { BookIngestModal } from './components/BookIngestModal';
-import { APKExportModal } from './components/APKExportModal';
 import { SkillsDrawer } from './components/SkillsDrawer';
 import { BackgroundTasksModal } from './components/BackgroundTasksModal';
 import confetti from 'canvas-confetti';
@@ -60,17 +63,18 @@ export default function App() {
   const [isIngestingBook, setIsIngestingBook] = useState<boolean>(false);
 
   const [isBookModalOpen, setIsBookModalOpen] = useState<boolean>(false);
-  const [isAPKModalOpen, setIsAPKModalOpen] = useState<boolean>(false);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => !isOnboarded());
   const [isSkillsDrawerOpen, setIsSkillsDrawerOpen] = useState<boolean>(false);
   const [isTasksModalOpen, setIsTasksModalOpen] = useState<boolean>(false);
   const [isWakeWordActive, setIsWakeWordActive] = useState<boolean>(false);
   const [activeTasks, setActiveTasks] = useState<BackgroundTask[]>([]);
   const [brain, setBrain] = useState<BrainState>(() => getBrainState());
 
-  // On-device brain: load it automatically if it was downloaded before.
+  // On-device brain: downloads automatically on first launch (no button),
+  // and simply loads from the device on every launch after that.
   useEffect(() => {
     const unsub = onBrainChange(setBrain);
-    warmUpBrainIfCached();
+    autoPrepareBrain();
     return () => {
       unsub();
     };
@@ -112,6 +116,91 @@ export default function App() {
         timestamp: Date.now(),
         isStreaming: false,
       });
+
+      const say = (text: string) =>
+        speechService.speak(
+          text,
+          identity.preferences,
+          {
+            onStart: () => setIsSpeaking(true),
+            onPhoneme: (openness) => setMouthOpenness(openness),
+            onEnd: () => {
+              setIsSpeaking(false);
+              setMouthOpenness(0);
+            },
+          },
+          identity.name,
+          identity.archetype
+        );
+      const replyNow = (text: string, extra: Partial<CurrentInteraction> = {}, spoken?: string) => {
+        setCurrentInteraction({ userUtterance: userInput, companionResponse: text, timestamp: Date.now(), isStreaming: false, ...extra });
+        chatHistoryRef.current = [
+          ...chatHistoryRef.current,
+          { role: 'user' as const, text: userInput },
+          { role: 'companion' as const, text },
+        ].slice(-20);
+        setIsProcessing(false);
+        say(spoken || text);
+      };
+
+      // 0a. Voice commands that replace the old header buttons.
+      const cmd = userInput.trim().toLowerCase().replace(/[.!?]+$/, '');
+      if (/^(mute|be quiet|stop talking|silence|mute (?:yourself|your voice))$/.test(cmd)) {
+        if (!speechService.getIsMuted()) setIsMuted(speechService.toggleMute());
+        replyNow("Okay, I'll stay quiet and just write. Say \"unmute\" when you want to hear me again.");
+        return;
+      }
+      if (/^(unmute|speak|talk to me|unmute (?:yourself|your voice)|turn (?:your )?voice on)$/.test(cmd)) {
+        if (speechService.getIsMuted()) setIsMuted(speechService.toggleMute());
+        replyNow("I'm speaking again.");
+        return;
+      }
+      if (/(listen for my name|wake word|hands[- ]free)/.test(cmd) && !/(stop|turn off|disable)/.test(cmd)) {
+        if (!wakeWordService.getIsActive()) setIsWakeWordActive(wakeWordService.toggle());
+        replyNow(`Hands-free is on. Just say "${identity.name}" followed by what you need.`);
+        return;
+      }
+      if (/(stop|turn off|disable) (listening|hands[- ]free|wake word)/.test(cmd)) {
+        if (wakeWordService.getIsActive()) setIsWakeWordActive(wakeWordService.toggle());
+        replyNow("Okay, I've stopped listening for my name.");
+        return;
+      }
+      if (/^(teach you|learn (?:a|from a) (?:file|book|document|video)|upload|add (?:a )?file|read (?:a|my) (?:file|book|document))/.test(cmd)) {
+        setIsBookModalOpen(true);
+        replyNow('Pick a file, video or photo and I will learn from it.');
+        return;
+      }
+
+      if (/\b(load|download|wake up|start|retry)\b.*\bbrain\b/.test(cmd)) {
+        if (isBrainReady()) {
+          replyNow('My brain is already awake and working offline.');
+        } else {
+          retryBrain().catch(() => {});
+          replyNow("Okay, I'm loading my brain now. I'll show the progress at the top.");
+        }
+        return;
+      }
+
+      // 0b. Instant offline tools: time, maths, conversions, memory, notes, to-dos, journal, reminders.
+      const tool = runOfflineTool(userInput);
+      if (tool) {
+        setMood('Vibrant');
+        setExpression('playful');
+        replyNow(tool.response, { activeSkillInvoked: tool.skill, lifecycleNotice: tool.notice }, tool.spoken);
+        return;
+      }
+
+      // 0c. "What can you do?" is answered instantly and accurately on-device.
+      if (isCapabilityQuestion(userInput)) {
+        setMood('Vibrant');
+        setExpression('playful');
+        replyNow(
+          capabilitiesReply(identity.name, navigator.onLine === false, isBrainReady()),
+          {},
+          `I can talk and think offline, learn from your files and videos, help you study, set reminders and timers, keep your notes, to-do list and journal, do maths and conversions, and remember things about you. The full list is on screen.`
+        );
+        return;
+      }
 
       // 1. Check for Translation Intent (e.g. "translate to Spanish: where is the hotel?")
       // Offline with the on-device brain loaded: it handles translation, lessons,
@@ -334,10 +423,7 @@ export default function App() {
         const currentIdentity = engine.getIdentity();
         const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
-        if (isCapabilityQuestion(userInput) && (offline || !isBrainReady())) {
-          // Always give an accurate list of abilities instead of a canned musing.
-          result.response = capabilitiesReply(currentIdentity.name, offline, isBrainReady());
-        } else {
+        {
           const knowledge = await getKnowledgeContext(userInput).catch(() => []);
           let reply: string | null = offline
             ? null
@@ -372,8 +458,8 @@ export default function App() {
             result.response = reply.trim();
           } else if (!isBrainReady()) {
             result.response =
-              `${result.response}\n\n(I'm running on my basic reflexes right now. ` +
-              `Download my on-device brain with the brain button at the top so I can actually think offline.)`;
+              `${result.response}\n\n(My on-device brain is still getting ready: ${brainProgressLabel(getBrainState()).toLowerCase()}. ` +
+              `I'll be able to think properly in a moment.)`;
           }
         }
 
@@ -429,6 +515,44 @@ export default function App() {
     },
     [identity, isProcessing]
   );
+
+  // Reminders and timers fire while the app is open or in the background.
+  useEffect(() => {
+    return startReminderLoop((r) => {
+      setMood('Inquisitive');
+      setExpression('inquisitive');
+      setCurrentInteraction({
+        companionResponse: r.text,
+        timestamp: Date.now(),
+        isStreaming: false,
+        lifecycleNotice: r.kind === 'timer' ? "⏰ Time's up" : '⏰ Reminder',
+      });
+      navigator.vibrate?.([300, 120, 300]);
+      speechService.speak(r.text, identity.preferences, {
+        onStart: () => setIsSpeaking(true),
+        onPhoneme: (o) => setMouthOpenness(o),
+        onEnd: () => {
+          setIsSpeaking(false);
+          setMouthOpenness(0);
+        },
+      }, identity.name, identity.archetype);
+    });
+  }, [identity.preferences, identity.name, identity.archetype]);
+
+  const handleOnboarded = useCallback(() => {
+    setShowOnboarding(false);
+    const name = loadUserProfile().name;
+    const greeting = `${name ? `Welcome, ${name}. ` : 'Welcome. '}I'm awake. Ask me anything, give me something to learn with the + button, or say "what can you do?".`;
+    setCurrentInteraction({ companionResponse: greeting, timestamp: Date.now(), isStreaming: false });
+    speechService.speak(greeting, identity.preferences, {
+      onStart: () => setIsSpeaking(true),
+      onPhoneme: (o) => setMouthOpenness(o),
+      onEnd: () => {
+        setIsSpeaking(false);
+        setMouthOpenness(0);
+      },
+    }, identity.name, identity.archetype);
+  }, [identity]);
 
   // Hands-free wake word and screen-off vigilance setup
   useEffect(() => {
@@ -662,6 +786,10 @@ export default function App() {
     setIsMuted(muted);
   };
 
+  if (showOnboarding) {
+    return <Onboarding identity={identity} brain={brain} onDone={handleOnboarded} />;
+  }
+
   return (
     <div className="relative w-screen h-screen flex flex-col justify-between overflow-hidden bg-[#03060f] text-slate-100">
       {/* Top Minimalist Autonomous HUD */}
@@ -671,7 +799,8 @@ export default function App() {
         isMuted={isMuted}
         onToggleMute={toggleMute}
         onOpenBookModal={() => setIsBookModalOpen(true)}
-        onOpenAPKModal={() => setIsAPKModalOpen(true)}
+        onOpenAPKModal={() => {}}
+        brainStatusText={brain.status === 'ready' ? undefined : brainProgressLabel(brain)}
         onOpenTasksModal={() => setIsTasksModalOpen(true)}
         isWakeWordActive={isWakeWordActive}
         onToggleWakeWord={handleToggleWakeWord}
@@ -682,7 +811,6 @@ export default function App() {
 
       {/* Main Viewport: Autonomous Facial Interface Dominating 75%+ of Space */}
       <main className="relative flex-1 w-full flex flex-col items-center justify-center overflow-hidden">
-        <BrainButton state={brain} />
         <CompanionFace
           identity={identity}
           mood={mood}
@@ -700,6 +828,11 @@ export default function App() {
           identity={identity}
           isProcessing={isProcessing}
           onSendMessage={handleSendMessage}
+          onAttach={() => setIsBookModalOpen(true)}
+          onStop={() => {
+            stopLocalReply();
+            speechService.stop();
+          }}
         />
       </footer>
 
@@ -708,13 +841,6 @@ export default function App() {
         isOpen={isBookModalOpen}
         onClose={() => setIsBookModalOpen(false)}
         onIngest={handleIngestBook}
-        companionName={identity.name}
-      />
-
-      {/* Download APK / PWA Modal */}
-      <APKExportModal
-        isOpen={isAPKModalOpen}
-        onClose={() => setIsAPKModalOpen(false)}
         companionName={identity.name}
       />
 
