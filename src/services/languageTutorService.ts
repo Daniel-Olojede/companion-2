@@ -83,6 +83,8 @@ export async function generateLanguageLesson(
     try {
       const res = await fetch('/api/teach-language', {
         method: 'POST',
+        // Fail fast on weak/captive connections so the offline engine takes over.
+        signal: AbortSignal.timeout(20000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           targetLanguage: cleanLang,

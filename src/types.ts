@@ -76,6 +76,9 @@ export interface BookSkill {
   learnedAt: string;
   extractedConcepts: string[];
   signatureInsight: string;
+  /** Library entry holding the full learned content (books, PDFs, videos...). */
+  sourceId?: string;
+  sourceKind?: 'pdf' | 'document' | 'ebook' | 'text' | 'video' | 'audio' | 'subtitles' | 'web' | 'pasted';
 }
 
 export interface BackgroundTask {
