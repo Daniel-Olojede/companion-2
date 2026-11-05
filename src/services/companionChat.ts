@@ -1,0 +1,53 @@
+import { CompanionIdentity } from '../types';
+
+export interface ChatTurn {
+  role: 'user' | 'companion';
+  text: string;
+}
+
+/**
+ * Asks the AI backend for a real answer to the user's message, with recent
+ * conversation history for context. Returns null when offline or when the
+ * backend is unavailable so the caller can use the local cognitive engine.
+ */
+export async function fetchCompanionReply(
+  userInput: string,
+  identity: CompanionIdentity,
+  history: ChatTurn[]
+): Promise<string | null> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 45000);
+  try {
+    const res = await fetch('/api/commune', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userInput,
+        history,
+        companionIdentity: {
+          name: identity.name,
+          archetype: identity.archetype,
+          toneDescription: identity.toneDescription,
+          preferences: { philosophicalAxiom: identity.preferences?.philosophicalAxiom },
+          activeObsessions: identity.activeObsessions,
+          skills: identity.skills?.map((s) => ({
+            skillName: s.skillName,
+            bookTitle: s.bookTitle,
+            signatureInsight: s.signatureInsight,
+          })),
+        },
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data?.fallback || typeof data?.response !== 'string' || !data.response.trim()) return null;
+    return data.response.trim();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
