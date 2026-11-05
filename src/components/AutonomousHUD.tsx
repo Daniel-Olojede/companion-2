@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { CompanionIdentity, CompanionMood } from '../types';
-import { Volume2, VolumeX, BookOpen, Download, Smartphone, X, Play, Mic, Globe, WifiOff } from 'lucide-react';
+import { X, Play, Globe, WifiOff } from 'lucide-react';
 import { getRecommendedVoiceProfile } from '../services/voiceProfiles';
 import { speechService } from '../services/speechSynthesis';
 
@@ -12,6 +12,7 @@ interface AutonomousHUDProps {
   onOpenBookModal: () => void;
   onOpenAPKModal: () => void;
   onOpenTasksModal: () => void;
+  brainStatusText?: string;
   isWakeWordActive: boolean;
   onToggleWakeWord: () => void;
   onTriggerSpontaneousThought: () => void;
@@ -27,6 +28,7 @@ export const AutonomousHUD: React.FC<AutonomousHUDProps> = ({
   onOpenBookModal,
   onOpenAPKModal,
   onOpenTasksModal,
+  brainStatusText,
   isWakeWordActive,
   onToggleWakeWord,
   onTriggerSpontaneousThought,
@@ -149,79 +151,12 @@ export const AutonomousHUD: React.FC<AutonomousHUDProps> = ({
         </div>
       </div>
 
-      {/* Right: Clean, Floating Icon Actions */}
-      <div className="flex items-center gap-1.5 sm:gap-2">
-        {/* Hands-Free Wake-Word Listener (Screen-Off Vigilance) */}
-        <button
-          onClick={onToggleWakeWord}
-          title={
-            isWakeWordActive
-              ? `Listening for "${identity.name}" (Screen-Off Vigilance Active)`
-              : `Enable Hands-Free Wake Word (Say "${identity.name}")`
-          }
-          className={`relative p-2 rounded-xl transition backdrop-blur-xs border ${
-            isWakeWordActive
-              ? 'text-cyan-400 bg-cyan-950/60 border-cyan-500/60 shadow-sm shadow-cyan-500/20'
-              : 'text-slate-500 hover:text-slate-300 hover:bg-slate-800/40 border-transparent'
-          }`}
-        >
-          <Mic className="w-4 h-4" />
-          {isWakeWordActive && (
-            <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />
-          )}
-        </button>
-
-        {/* Background Phone Tasks Trigger */}
-        <button
-          onClick={onOpenTasksModal}
-          title="Phone Background Cognition & Tasks"
-          className={`relative p-2 rounded-xl transition backdrop-blur-xs border ${
-            activeBackgroundTaskCount > 0
-              ? 'text-cyan-400 bg-cyan-950/40 border-cyan-700/50'
-              : 'text-slate-400 hover:text-white hover:bg-slate-800/40 border-transparent'
-          }`}
-        >
-          <Smartphone className="w-4 h-4" />
-          {activeBackgroundTaskCount > 0 && (
-            <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" />
-          )}
-        </button>
-
-        {/* Literature ingestion trigger */}
-        <button
-          onClick={onOpenBookModal}
-          title="Feed Book / Ingest Literature"
-          className="p-2 rounded-xl text-slate-400 hover:text-cyan-300 hover:bg-slate-800/40 border border-transparent hover:border-cyan-500/20 transition backdrop-blur-xs flex items-center gap-1.5"
-        >
-          <BookOpen className="w-4 h-4" />
-          {identity.skills.length > 0 && (
-            <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
-          )}
-        </button>
-
-        {/* Audio voice toggle */}
-        <button
-          onClick={onToggleMute}
-          title={isMuted ? 'Unmute voice synthesis' : 'Mute voice synthesis'}
-          className={`p-2 rounded-xl border border-transparent transition backdrop-blur-xs ${
-            isMuted
-              ? 'text-red-400/80 hover:bg-red-950/30'
-              : 'text-slate-400 hover:text-white hover:bg-slate-800/40'
-          }`}
-        >
-          {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-        </button>
-
-        {/* APK / App Download */}
-        <button
-          onClick={onOpenAPKModal}
-          title="Download APK / Install App"
-          className="p-2 sm:px-3 sm:py-1.5 rounded-xl text-xs font-mono tracking-wider text-slate-300 hover:text-white bg-slate-900/60 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-700 transition flex items-center gap-1.5 shadow-xs"
-        >
-          <Download className="w-3.5 h-3.5 text-emerald-400" />
-          <span className="hidden sm:inline">APK</span>
-        </button>
-      </div>
+      {/* Right: quiet brain status (no buttons; everything is done by talking) */}
+      {brainStatusText && (
+        <div className="text-[10px] font-mono text-slate-500 tracking-wider text-right max-w-[55%] truncate" aria-live="polite">
+          {brainStatusText}
+        </div>
+      )}
 
       {/* Identity & Voice Calibration Dialog */}
       {showIdentityCard && (
@@ -311,12 +246,10 @@ export const AutonomousHUD: React.FC<AutonomousHUDProps> = ({
               <div>
                 <span className="text-slate-500 block text-[10px] uppercase font-bold tracking-wider mb-1">Capabilities</span>
                 <div className="space-y-1.5 text-[11px] text-slate-300">
-                  <div>✦ <strong>100% Offline Autonomy:</strong> Speech, procedural face, wake-word vigilance, local translation, and exam solver run with zero cellular data.</div>
-                  <div>✦ <strong>Web Surfing (When Data is On):</strong> Say &ldquo;Surf the web for {identity.activeObsessions?.[0] || 'your thoughts'}&rdquo; or &ldquo;What did you discover online?&rdquo;.</div>
-                  <div>✦ <strong>Language Tutor Sensei:</strong> Say &ldquo;Teach me Japanese / Spanish / French / etc.&rdquo; for interactive lessons with native phonetics.</div>
-                  <div>✦ <strong>High-Yield Study Guides:</strong> Say &ldquo;Create a study guide for [subject/exam]&rdquo; for formula sheets and exam traps.</div>
-                  <div>✦ <strong>Universal Interpreter:</strong> Say &ldquo;Translate [phrase] to [language]&rdquo; anytime abroad.</div>
-                  <div>✦ <strong>Wake-Word Vigilance:</strong> Say &ldquo;Hey {identity.name}&rdquo; even when phone screen is locked.</div>
+                  <div>✦ Just talk to me. Ask &ldquo;what can you do?&rdquo; any time.</div>
+                  <div>✦ Tap the + in the message bar to teach me from a file, video or photo.</div>
+                  <div>✦ Say &ldquo;mute&rdquo; / &ldquo;unmute&rdquo;, or &ldquo;listen for my name&rdquo; for hands-free.</div>
+                  <div>✦ Reminders, timers, notes, to-do list, journal, calculator and conversions all work offline.</div>
                 </div>
               </div>
             </div>
