@@ -1,0 +1,564 @@
+/**
+ * Turns any file the user gives the companion into text it can learn from.
+ * Runs entirely in the browser, so it works with no internet connection.
+ *
+ * Supported: PDF, Word (.docx), PowerPoint (.pptx), OpenDocument (.odt),
+ * EPUB e-books, HTML, RTF, plain text/Markdown/CSV/JSON, subtitles (.srt/.vtt),
+ * and any video or audio file the browser can decode (speech is transcribed
+ * on-device).
+ */
+import type { SourceKind } from './knowledgeStore';
+import type { TextSegment } from './learning';
+
+export interface ExtractionProgress {
+  stage: string;
+  /** 0-100, or undefined when indeterminate. */
+  percent?: number;
+  /** Text recovered so far (used to show a live transcript). */
+  preview?: string;
+}
+
+export interface ExtractedContent {
+  title: string;
+  kind: SourceKind;
+  fileName: string;
+  segments: TextSegment[];
+  detail?: string;
+  /** True when the user stopped a long transcription early. */
+  partial?: boolean;
+}
+
+type ProgressFn = (p: ExtractionProgress) => void;
+
+const TEXT_EXT = ['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'log', 'xml', 'yaml', 'yml', 'tex', 'org', 'rst'];
+const VIDEO_EXT = ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'ogv', '3gp', 'mpeg', 'mpg', 'wmv', 'flv'];
+const AUDIO_EXT = ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac', 'weba', 'amr'];
+
+export const ACCEPTED_FILE_TYPES = [
+  '.pdf', '.docx', '.pptx', '.odt', '.epub', '.html', '.htm', '.rtf', '.srt', '.vtt',
+  ...TEXT_EXT.map((e) => `.${e}`),
+  ...VIDEO_EXT.map((e) => `.${e}`),
+  ...AUDIO_EXT.map((e) => `.${e}`),
+  'video/*', 'audio/*', 'text/*',
+].join(',');
+
+function ext(name: string): string {
+  return (name.split('.').pop() || '').toLowerCase();
+}
+
+export function titleFromFileName(name: string): string {
+  return name.replace(/\.[^/.]+$/, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim() || name;
+}
+
+export function detectKind(file: File): SourceKind | 'unknown' {
+  const e = ext(file.name);
+  const type = file.type || '';
+  if (e === 'pdf' || type === 'application/pdf') return 'pdf';
+  if (e === 'epub') return 'ebook';
+  if (['docx', 'pptx', 'odt', 'rtf', 'html', 'htm'].includes(e)) return 'document';
+  if (e === 'srt' || e === 'vtt') return 'subtitles';
+  if (VIDEO_EXT.includes(e) || type.startsWith('video/')) return 'video';
+  if (AUDIO_EXT.includes(e) || type.startsWith('audio/')) return 'audio';
+  if (TEXT_EXT.includes(e) || type.startsWith('text/') || type === 'application/json') return 'text';
+  return 'unknown';
+}
+
+export function isMediaFile(file: File): boolean {
+  const k = detectKind(file);
+  return k === 'video' || k === 'audio';
+}
+
+export async function extractFromFile(file: File, onProgress: ProgressFn, signal?: AbortSignal): Promise<ExtractedContent> {
+  const kind = detectKind(file);
+  const base = { title: titleFromFileName(file.name), fileName: file.name };
+  const e = ext(file.name);
+
+  switch (kind) {
+    case 'pdf':
+      return { ...base, kind, ...(await extractPdf(file, onProgress, signal)) };
+    case 'ebook':
+      onProgress({ stage: 'Opening e-book…' });
+      return { ...base, kind, ...(await extractEpub(file, onProgress)) };
+    case 'document':
+      onProgress({ stage: 'Reading document…' });
+      if (e === 'docx') return { ...base, kind, segments: [{ text: await extractDocx(file) }] };
+      if (e === 'pptx') return { ...base, kind, ...(await extractPptx(file)) };
+      if (e === 'odt') return { ...base, kind, segments: [{ text: await extractOdt(file) }] };
+      if (e === 'rtf') return { ...base, kind, segments: [{ text: rtfToText(await file.text()) }] };
+      return { ...base, kind, segments: [{ text: htmlToText(await file.text()) }] };
+    case 'subtitles':
+      onProgress({ stage: 'Reading subtitles…' });
+      return { ...base, kind, segments: parseSubtitles(await file.text()) };
+    case 'video':
+    case 'audio':
+      return { ...base, kind, ...(await transcribeMedia(file, onProgress, signal)) };
+    case 'text':
+      onProgress({ stage: 'Reading text…' });
+      return { ...base, kind, segments: [{ text: await readText(file) }] };
+    default: {
+      // Unknown type: accept it if it looks like readable text.
+      const text = await readText(file);
+      const printable = text.slice(0, 2000).replace(/[\x20-\x7E\s -￿]/g, '').length;
+      if (!text.trim() || printable > 20) {
+        throw new Error(`"${file.name}" isn't a format I can read yet. Try a PDF, Word, EPUB, text, subtitle, video or audio file.`);
+      }
+      return { ...base, kind: 'text', segments: [{ text }] };
+    }
+  }
+}
+
+async function readText(file: File): Promise<string> {
+  const text = await file.text();
+  if (ext(file.name) === 'json') {
+    try {
+      return jsonToText(JSON.parse(text));
+    } catch {
+      return text;
+    }
+  }
+  return text;
+}
+
+function jsonToText(value: unknown, depth = 0): string {
+  if (depth > 12 || value == null) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) return value.map((v) => jsonToText(v, depth + 1)).filter(Boolean).join('\n');
+  return Object.entries(value as Record<string, unknown>)
+    .map(([k, v]) => {
+      const inner = jsonToText(v, depth + 1);
+      return inner ? `${k}: ${inner}` : '';
+    })
+    .filter(Boolean)
+    .join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// PDF
+// ---------------------------------------------------------------------------
+
+async function extractPdf(file: File, onProgress: ProgressFn, signal?: AbortSignal) {
+  onProgress({ stage: 'Opening PDF…' });
+  const pdfjs = await import('pdfjs-dist');
+  const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+
+  const data = new Uint8Array(await file.arrayBuffer());
+  const loadingTask = pdfjs.getDocument({ data });
+  const doc = await loadingTask.promise;
+  const pageCount = doc.numPages;
+  const segments: TextSegment[] = [];
+  try {
+    for (let i = 1; i <= doc.numPages; i++) {
+      if (signal?.aborted) break;
+      const page = await doc.getPage(i);
+      const content = await page.getTextContent();
+      let text = '';
+      for (const item of content.items as any[]) {
+        if (typeof item.str !== 'string') continue;
+        text += item.str;
+        text += item.hasEOL ? '\n' : item.str.endsWith(' ') ? '' : ' ';
+      }
+      if (text.trim()) segments.push({ text, locator: `page ${i}` });
+      page.cleanup();
+      onProgress({ stage: `Reading page ${i} of ${doc.numPages}…`, percent: Math.round((i / doc.numPages) * 100) });
+    }
+  } finally {
+    loadingTask.destroy();
+  }
+  if (!segments.length) {
+    throw new Error('This PDF has no selectable text (it looks like scanned images), so there are no words for me to read.');
+  }
+  return { segments, detail: `${pageCount} pages`, partial: signal?.aborted || undefined };
+}
+
+// ---------------------------------------------------------------------------
+// Office / e-book formats
+// ---------------------------------------------------------------------------
+
+async function extractDocx(file: File): Promise<string> {
+  const mod: any = await import('mammoth/mammoth.browser.js');
+  const mammoth = mod.default || mod;
+  const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+  return result.value || '';
+}
+
+async function loadZip(file: File) {
+  const JSZip = (await import('jszip')).default;
+  return JSZip.loadAsync(await file.arrayBuffer());
+}
+
+function xmlText(xml: string, tag: string): string[] {
+  const out: string[] = [];
+  const re = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, 'g');
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml))) out.push(decodeEntities(m[1].replace(/<[^>]+>/g, '')));
+  return out;
+}
+
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&amp;/g, '&');
+}
+
+async function extractPptx(file: File) {
+  const zip = await loadZip(file);
+  const slides = Object.keys(zip.files)
+    .filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n))
+    .sort((a, b) => +a.match(/(\d+)\.xml$/)![1] - +b.match(/(\d+)\.xml$/)![1]);
+  const segments: TextSegment[] = [];
+  for (let i = 0; i < slides.length; i++) {
+    const xml = await zip.file(slides[i])!.async('string');
+    const paragraphs = xml.split(/<\/a:p>/).map((p) => xmlText(p, 'a:t').join('')).filter((t) => t.trim());
+    const text = paragraphs.map((p) => (/[.!?]$/.test(p.trim()) ? p : `${p}.`)).join(' ');
+    if (text.trim()) segments.push({ text, locator: `slide ${i + 1}` });
+  }
+  return { segments, detail: `${slides.length} slides` };
+}
+
+async function extractOdt(file: File): Promise<string> {
+  const zip = await loadZip(file);
+  const xml = (await zip.file('content.xml')?.async('string')) || '';
+  return xml
+    .replace(/<text:(p|h)[^>]*>/g, '\n')
+    .replace(/<text:tab\/>/g, ' ')
+    .replace(/<text:s[^>]*\/>/g, ' ')
+    .replace(/<[^>]+>/g, '')
+    .split('\n')
+    .map(decodeEntities)
+    .join('\n');
+}
+
+async function extractEpub(file: File, onProgress: ProgressFn) {
+  const zip = await loadZip(file);
+  const container = (await zip.file('META-INF/container.xml')?.async('string')) || '';
+  const opfPath = container.match(/full-path="([^"]+)"/)?.[1] || Object.keys(zip.files).find((n) => n.endsWith('.opf'));
+  const segments: TextSegment[] = [];
+  let chapterFiles: string[] = [];
+
+  if (opfPath) {
+    const opf = (await zip.file(opfPath)?.async('string')) || '';
+    const baseDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
+    const manifest = new Map<string, string>();
+    for (const m of opf.matchAll(/<item\b[^>]*>/g)) {
+      const id = m[0].match(/\bid="([^"]+)"/)?.[1];
+      const href = m[0].match(/\bhref="([^"]+)"/)?.[1];
+      if (id && href) manifest.set(id, baseDir + decodeURIComponent(href));
+    }
+    chapterFiles = [...opf.matchAll(/<itemref\b[^>]*idref="([^"]+)"/g)]
+      .map((m) => manifest.get(m[1]))
+      .filter((p): p is string => !!p && !!zip.file(p));
+  }
+  if (!chapterFiles.length) {
+    chapterFiles = Object.keys(zip.files).filter((n) => /\.x?html?$/i.test(n)).sort();
+  }
+
+  for (let i = 0; i < chapterFiles.length; i++) {
+    const html = await zip.file(chapterFiles[i])!.async('string');
+    const text = htmlToText(html);
+    if (text.trim()) segments.push({ text, locator: `chapter ${segments.length + 1}` });
+    onProgress({ stage: `Reading chapter ${i + 1} of ${chapterFiles.length}…`, percent: Math.round(((i + 1) / chapterFiles.length) * 100) });
+  }
+  return { segments, detail: `${segments.length} chapters` };
+}
+
+function htmlToText(html: string): string {
+  if (typeof DOMParser !== 'undefined') {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.querySelectorAll('script,style,noscript,nav').forEach((el) => el.remove());
+    doc.querySelectorAll('p,div,br,li,h1,h2,h3,h4,h5,h6,tr,section,article').forEach((el) => el.append('\n'));
+    return doc.body?.textContent || '';
+  }
+  return decodeEntities(html.replace(/<[^>]+>/g, ' '));
+}
+
+function rtfToText(rtf: string): string {
+  return rtf
+    .replace(/\\par[d]?/g, '\n')
+    .replace(/\\'([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\u(-?\d+)\??/g, (_, n) => String.fromCharCode(+n < 0 ? +n + 65536 : +n))
+    .replace(/\{\\\*[^{}]*\}/g, '')
+    .replace(/\\[a-z]+-?\d* ?/gi, '')
+    .replace(/[{}]/g, '');
+}
+
+// ---------------------------------------------------------------------------
+// Subtitles
+// ---------------------------------------------------------------------------
+
+export function parseSubtitles(raw: string): TextSegment[] {
+  const blocks = raw.replace(/\r/g, '').replace(/^WEBVTT[^\n]*\n/, '').split(/\n{2,}/);
+  const segments: TextSegment[] = [];
+  for (const block of blocks) {
+    const lines = block.split('\n').filter((l) => l.trim());
+    const timeLine = lines.find((l) => l.includes('-->'));
+    if (!timeLine) continue;
+    const start = timeLine.split('-->')[0].trim().replace(',', '.');
+    const text = lines
+      .slice(lines.indexOf(timeLine) + 1)
+      .join(' ')
+      .replace(/<[^>]+>/g, '')
+      .replace(/\{\\[^}]+\}/g, '')
+      .trim();
+    if (!text) continue;
+    const prev = segments[segments.length - 1];
+    if (prev && prev.text.endsWith(text)) continue; // de-duplicate rolling captions
+    segments.push({ text: /[.!?…"]$/.test(text) ? text : `${text}.`, locator: start.split('.')[0].replace(/^00:/, '') });
+  }
+  return mergeTimedSegments(segments, 45);
+}
+
+/** Groups short timed captions into ~45 second blocks so passages read naturally. */
+function mergeTimedSegments(segments: TextSegment[], seconds: number): TextSegment[] {
+  const toSec = (loc?: string) => {
+    if (!loc) return 0;
+    return loc.split(':').reduce((acc, part) => acc * 60 + (parseFloat(part) || 0), 0);
+  };
+  const out: TextSegment[] = [];
+  let current: TextSegment | null = null;
+  let startSec = 0;
+  for (const s of segments) {
+    const t = toSec(s.locator);
+    if (!current || t - startSec >= seconds) {
+      current = { text: s.text, locator: s.locator };
+      startSec = t;
+      out.push(current);
+    } else {
+      current.text += ` ${s.text}`;
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Video & audio (on-device speech recognition)
+// ---------------------------------------------------------------------------
+
+const SAMPLE_RATE = 16000;
+const WINDOW_SECONDS = 30;
+const MAX_MEDIA_BYTES = 1.5 * 1024 * 1024 * 1024;
+const SPEECH_MODEL_MARKER = 'whisper-base';
+
+let worker: Worker | null = null;
+let msgId = 0;
+const pending = new Map<number, { resolve: (t: string) => void; reject: (e: Error) => void }>();
+let loadListeners: ((loaded: number, total: number) => void)[] = [];
+let readyPromise: Promise<void> | null = null;
+
+function getWorker(): Worker {
+  if (worker) return worker;
+  worker = new Worker(new URL('../workers/transcriber.worker.ts', import.meta.url), { type: 'module' });
+  worker.onmessage = (e: MessageEvent) => {
+    const m = e.data;
+    if (m.type === 'load-progress') loadListeners.forEach((fn) => fn(m.loaded, m.total));
+    if (m.type === 'result') {
+      pending.get(m.id)?.resolve(m.text);
+      pending.delete(m.id);
+    }
+    if (m.type === 'error') {
+      if (m.id !== undefined && pending.has(m.id)) {
+        pending.get(m.id)!.reject(new Error(m.message));
+        pending.delete(m.id);
+      }
+    }
+  };
+  return worker;
+}
+
+function resetWorker() {
+  worker?.terminate();
+  worker = null;
+  readyPromise = null;
+  pending.forEach((p) => p.reject(new DOMException('Stopped', 'AbortError')));
+  pending.clear();
+}
+
+/** Downloads (once) and loads the on-device speech model. */
+export function prepareSpeechModel(onProgress?: (percent: number, loadedMB: number, totalMB: number) => void): Promise<void> {
+  const listener = (loaded: number, total: number) => {
+    if (total > 0) onProgress?.(Math.min(100, Math.round((loaded / total) * 100)), loaded / 1048576, total / 1048576);
+  };
+  loadListeners.push(listener);
+  if (!readyPromise) {
+    const w = getWorker();
+    readyPromise = new Promise<void>((resolve, reject) => {
+      const handler = (e: MessageEvent) => {
+        if (e.data.type === 'ready') {
+          w.removeEventListener('message', handler);
+          try {
+            localStorage.setItem('companion_speech_model_ready', '1');
+          } catch {
+            /* ignore */
+          }
+          resolve();
+        } else if (e.data.type === 'error' && e.data.id === undefined) {
+          w.removeEventListener('message', handler);
+          readyPromise = null;
+          reject(new Error(e.data.message));
+        }
+      };
+      w.addEventListener('message', handler);
+      w.postMessage({ type: 'load' });
+    });
+  }
+  return readyPromise.finally(() => {
+    loadListeners = loadListeners.filter((l) => l !== listener);
+  });
+}
+
+/** Whether the speech model is already stored on this device for offline use. */
+export async function isSpeechModelCached(): Promise<boolean> {
+  try {
+    if (typeof caches === 'undefined') return false;
+    const cache = await caches.open('transformers-cache');
+    const keys = await cache.keys();
+    return keys.some((k) => k.url.includes(SPEECH_MODEL_MARKER) && k.url.includes('.onnx'));
+  } catch {
+    return localStorage.getItem('companion_speech_model_ready') === '1';
+  }
+}
+
+function transcribeWindow(audio: Float32Array, signal?: AbortSignal): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const id = ++msgId;
+    const onAbort = () => resetWorker();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    pending.set(id, {
+      resolve: (t) => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve(t);
+      },
+      reject: (e) => {
+        signal?.removeEventListener('abort', onAbort);
+        reject(e);
+      },
+    });
+    getWorker().postMessage({ type: 'transcribe', id, audio }, [audio.buffer]);
+  });
+}
+
+async function decodeToMono16k(file: File): Promise<Float32Array> {
+  const Ctx: typeof AudioContext = (window as any).AudioContext || (window as any).webkitAudioContext;
+  if (!Ctx) throw new Error('This browser cannot decode audio.');
+  const ctx = new Ctx({ sampleRate: SAMPLE_RATE });
+  try {
+    const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+    if (buffer.numberOfChannels === 1) return buffer.getChannelData(0).slice();
+    const out = new Float32Array(buffer.length);
+    for (let c = 0; c < buffer.numberOfChannels; c++) {
+      const data = buffer.getChannelData(c);
+      for (let i = 0; i < data.length; i++) out[i] += data[i] / buffer.numberOfChannels;
+    }
+    return out;
+  } finally {
+    ctx.close().catch(() => {});
+  }
+}
+
+function formatTime(sec: number): string {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = Math.floor(sec % 60);
+  const mm = String(m).padStart(2, '0');
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function isSilent(samples: Float32Array): boolean {
+  let sum = 0;
+  for (let i = 0; i < samples.length; i += 8) sum += samples[i] * samples[i];
+  return Math.sqrt(sum / (samples.length / 8)) < 0.004;
+}
+
+async function transcribeMedia(file: File, onProgress: ProgressFn, signal?: AbortSignal) {
+  if (file.size > MAX_MEDIA_BYTES) {
+    throw new Error(
+      `"${file.name}" is too large to process on this device (${(file.size / 1073741824).toFixed(1)} GB). Add its subtitle file (.srt or .vtt) instead, or use a shorter clip.`
+    );
+  }
+
+  const cached = await isSpeechModelCached();
+  onProgress({ stage: cached ? 'Loading on-device speech model…' : 'Downloading speech model (one time only)…', percent: 0 });
+  try {
+    await prepareSpeechModel((percent, loaded, total) =>
+      onProgress({ stage: `Downloading speech model (one time only): ${loaded.toFixed(0)} / ${total.toFixed(0)} MB`, percent })
+    );
+  } catch (err: any) {
+    if (!navigator.onLine) {
+      throw new Error('The speech model hasn\'t been downloaded to this device yet. Connect once and tap "Prepare offline video learning", or add a subtitle file instead.');
+    }
+    throw err;
+  }
+
+  onProgress({ stage: 'Extracting the soundtrack…' });
+  let audio: Float32Array;
+  try {
+    audio = await decodeToMono16k(file);
+  } catch {
+    throw new Error(
+      `I couldn't read the soundtrack of "${file.name}" on this device. Try an MP4, WebM, MP3, M4A or WAV file, or add its subtitle file (.srt or .vtt).`
+    );
+  }
+
+  const duration = audio.length / SAMPLE_RATE;
+  const windowSize = WINDOW_SECONDS * SAMPLE_RATE;
+  const total = Math.ceil(audio.length / windowSize);
+  const segments: TextSegment[] = [];
+  const started = Date.now();
+  let partial = false;
+  let heardSeconds = 0;
+
+  for (let i = 0; i < total; i++) {
+    if (signal?.aborted) {
+      partial = true;
+      break;
+    }
+    const startSample = i * windowSize;
+    const slice = audio.slice(startSample, Math.min(audio.length, startSample + windowSize));
+    if (!isSilent(slice)) {
+      let text = '';
+      try {
+        text = await transcribeWindow(slice, signal);
+      } catch (err: any) {
+        if (err?.name === 'AbortError' || signal?.aborted) {
+          partial = true;
+          break;
+        }
+        throw err;
+      }
+      const cleaned = text.replace(/\[(?:music|applause|laughter|silence|blank_audio)[^\]]*\]|\((?:music|applause|laughter)[^)]*\)|♪/gi, ' ').trim();
+      if (cleaned && !/^(?:you|thank you\.?|\.+)$/i.test(cleaned)) {
+        segments.push({ text: cleaned, locator: formatTime(startSample / SAMPLE_RATE) });
+      }
+    }
+    const done = i + 1;
+    heardSeconds = Math.min(duration, done * WINDOW_SECONDS);
+    const elapsed = (Date.now() - started) / 1000;
+    const remaining = Math.max(0, Math.round((elapsed / done) * (total - done)));
+    onProgress({
+      stage: `Listening and transcribing ${formatTime(Math.min(duration, done * WINDOW_SECONDS))} of ${formatTime(duration)}` +
+        (done < total ? ` (about ${remaining > 90 ? `${Math.round(remaining / 60)} min` : `${remaining}s`} left)` : ''),
+      percent: Math.round((done / total) * 100),
+      preview: segments.slice(-3).map((s) => s.text).join(' '),
+    });
+  }
+
+  if (!segments.length) {
+    throw new Error(
+      partial
+        ? 'Stopped before any speech was heard.'
+        : `I couldn't hear any speech in "${file.name}". If it has subtitles, add the .srt or .vtt file instead.`
+    );
+  }
+  return {
+    segments,
+    detail: partial ? `first ${formatTime(heardSeconds)} of ${formatTime(duration)} transcribed` : `${formatTime(duration)} transcribed`,
+    partial: partial || undefined,
+  };
+}

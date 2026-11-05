@@ -134,6 +134,8 @@ export async function translateText(
     try {
       const res = await fetch('/api/translate', {
         method: 'POST',
+        // Fail fast on weak/captive connections so the offline engine takes over.
+        signal: AbortSignal.timeout(20000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text: clean,

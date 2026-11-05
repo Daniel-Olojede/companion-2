@@ -21,6 +21,8 @@ export async function solveExamProblem(
   try {
     const res = await fetch('/api/study-exam', {
       method: 'POST',
+      // Fail fast on weak/captive connections so the offline engine takes over.
+      signal: AbortSignal.timeout(20000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         problemText: clean,

@@ -61,6 +61,8 @@ export async function generateStudyGuide(topic: string): Promise<StudyGuideResul
     try {
       const res = await fetch('/api/study-guide', {
         method: 'POST',
+        // Fail fast on weak/captive connections so the offline engine takes over.
+        signal: AbortSignal.timeout(20000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ topic: cleanTopic }),
       });
