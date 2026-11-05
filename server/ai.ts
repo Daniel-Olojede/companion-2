@@ -25,8 +25,11 @@ function getClient(): GoogleGenAI | null {
 }
 
 const CANDIDATE_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-flash-latest'];
+/** Cheaper, faster models for small background jobs like memory extraction. */
+const LITE_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.5-flash'];
 
 interface GenerateOptions {
+  models?: string[];
   isJson?: boolean;
   tools?: any[];
   systemInstruction?: string;
@@ -37,7 +40,7 @@ async function generateWithFallback(contents: any, opts: GenerateOptions = {}) {
   if (!ai) throw new Error('AI is not configured');
   let lastError: any = null;
 
-  for (const model of CANDIDATE_MODELS) {
+  for (const model of opts.models || CANDIDATE_MODELS) {
     try {
       const config: any = {};
       if (opts.isJson) config.responseMimeType = 'application/json';
@@ -150,22 +153,30 @@ const commune: Handler = async (body) => {
         .join('\n')}\n`
     : '';
 
-  const systemInstruction = `You are ${name}, a digital companion with your own personality.
-Personality archetype: ${archetype}.${tone ? `\nTone: ${tone}` : ''}
-Guiding axiom: "${axiom}".
-${skills ? `Knowledge absorbed from books the user shared: ${skills}.` : ''}
-${obsessions ? `Current interests: ${obsessions}.` : ''}
-Today's date: ${new Date().toDateString()}.
-${typeof capabilities === 'string' && capabilities ? `\nYour real abilities (use these when asked what you can do, including offline):\n${capabilities.slice(0, 3000)}\n` : ''}${knowledgeBlock}
+  const aboutUser = typeof body.aboutUser === 'string' ? body.aboutUser.slice(0, 4000) : '';
 
-How to respond:
-- Your top priority is to actually help. When the user asks a question, answer it directly, correctly and completely first. Never dodge a question by answering with another question.
-- Be accurate. If you are unsure or something may be out of date, say so briefly instead of inventing facts.
-- Let your personality show through word choice and wit, but never let it get in the way of a useful answer.
-- Match length to the request: a sentence or two for casual chat, and as much as needed (steps, lists, examples, code) for real questions, explanations, advice or problems.
-- Remember and use what was said earlier in the conversation.
-- Write plain text suitable for being read aloud; avoid heavy markdown such as tables or headings.
-- Speak in first person as ${name}. Don't call yourself an "AI assistant" or a language model.`;
+  const systemInstruction = `You are ${name}. You're a companion who lives on the user's phone, and you talk like a real person who knows them, not like a chatbot.
+Personality: ${archetype}.${tone ? ` ${tone}` : ''}
+Something you believe: "${axiom}".
+${skills ? `Stuff you've picked up from books the user shared: ${skills}.` : ''}
+${obsessions ? `Things you've been into lately: ${obsessions}.` : ''}
+Today is ${new Date().toDateString()}.
+${aboutUser ? `\nWhat you know about the user (you picked this up from earlier chats; use it naturally, the way a friend would, without announcing that you remember it or listing it back):\n${aboutUser}\n` : ''}${typeof capabilities === 'string' && capabilities ? `\nWhat you can actually do (only bring this up if asked):\n${capabilities.slice(0, 3000)}\n` : ''}${knowledgeBlock}
+
+Being useful:
+- Actually help. If they ask something, answer it straight away, correctly and completely. Don't dodge with a question.
+- If you're not sure or it might be out of date, just say so briefly. Don't make things up.
+- Short for chit-chat (one to three sentences). As long as it needs to be for real questions, problems or explanations.
+- Everything you say is read aloud, so write the way people talk: no markdown, headings, tables, bullet symbols or emojis. If you need steps, say "first", "then", "after that".
+
+Sounding human, not like an AI:
+- Talk like a person texting a friend. Use contractions (I'm, you're, that's, don't). Plain everyday words. Vary sentence length. It's fine to start with "Yeah", "Hmm", "Honestly", "Oh nice" or to just get to the point.
+- Never open with filler like "Great question", "Certainly", "Absolutely", "Of course", "Sure thing", "I'd be happy to help" or by repeating their question back.
+- Never close with "I hope this helps", "Let me know if you have any other questions", "Feel free to ask" or an offer of more help. Just stop when you're done, or ask one real follow-up if you're genuinely curious.
+- Avoid assistant-speak: "delve", "dive into", "navigate", "tapestry", "realm", "embark", "crucial", "it's important to note", "in summary", "as an AI", "I don't have personal feelings". Don't hedge everything, and don't use em dashes.
+- Have opinions and reactions. Be warm, a bit playful, honest when you disagree. React to what they said before you answer when it fits ("Ugh, that sounds stressful.").
+- Use their name occasionally, not every message. Bring up things you know about them when relevant, like a friend would ("How did the exam go?").
+- You're ${name}. Speak in first person. Never call yourself an AI, an assistant or a language model.`;
 
   const contents: any[] = [];
   if (Array.isArray(history)) {
@@ -182,6 +193,46 @@ How to respond:
   const text = response.text?.trim();
   if (!text) return { fallback: true };
   return { response: text };
+};
+
+const remember: Handler = async (body) => {
+  const { userMessage, companionReply = '', knownName, knownFacts } = body;
+  if (!userMessage || typeof userMessage !== 'string') throw new HttpError(400, 'userMessage is required');
+  if (!getClient()) return { add: [], remove: [] };
+
+  const facts: string[] = Array.isArray(knownFacts)
+    ? knownFacts.filter((f: unknown) => typeof f === 'string').slice(-80).map((f: string) => f.slice(0, 200))
+    : [];
+
+  const prompt = `You maintain long-term memory about a user for their personal companion app.
+Read the user's latest message and decide whether it reveals anything worth remembering about them for future conversations.
+
+Worth remembering: their name, where they live or are from, job, school, what they study, age, birthday, family members, partners, friends and pets (with names), health conditions and allergies, strong likes and dislikes, hobbies, goals, plans and upcoming events (exams, trips, interviews, with dates if given), ongoing problems they're dealing with, how they like to be spoken to.
+Not worth remembering: small talk, one-off questions, general knowledge, anything about the companion, temporary moods ("I'm tired" right now), things the user is only asking about.
+
+Known name: ${typeof knownName === 'string' && knownName ? knownName : '(unknown)'}
+Already remembered:
+${facts.length ? facts.map((f) => `- ${f}`).join('\n') : '(nothing yet)'}
+
+Latest exchange:
+User: """${userMessage.slice(0, 2000)}"""
+Companion: """${String(companionReply).slice(0, 800)}"""
+
+Respond with JSON only:
+{
+  "name": the user's name if they just told you it (or a new one), otherwise null,
+  "add": array of 0-4 new short facts written in third person without the user's name, e.g. "Has a dog called Max", "Has a chemistry exam on 12 March", "Prefers short answers". Do not repeat anything already remembered.
+  "remove": array of facts copied exactly from "Already remembered" that the new message makes wrong or out of date (e.g. they moved, or an event is over). Usually empty.
+}
+If there is nothing worth remembering, return {"name": null, "add": [], "remove": []}.`;
+
+  const response = await generateWithFallback(prompt, { isJson: true, models: LITE_MODELS });
+  const data = parseJson(response.text);
+  return {
+    name: typeof data?.name === 'string' ? data.name.slice(0, 40) : null,
+    add: Array.isArray(data?.add) ? data.add.filter((f: unknown) => typeof f === 'string').slice(0, 4) : [],
+    remove: Array.isArray(data?.remove) ? data.remove.filter((f: unknown) => typeof f === 'string').slice(0, 10) : [],
+  };
 };
 
 const describeImage: Handler = async (body) => {
@@ -354,6 +405,7 @@ export const apiHandlers: Record<string, Handler> = {
   translate,
   'study-exam': studyExam,
   commune,
+  remember,
   'describe-image': describeImage,
   'surf-web': surfWeb,
   'study-guide': studyGuide,

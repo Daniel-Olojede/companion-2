@@ -77,7 +77,12 @@ class SpeechService {
       this.phraseQueue = phrases;
       this.activePhraseIndex = 0;
 
-      const profile = preferences.voiceProfile || getRecommendedVoiceProfile(companionName, archetype);
+      // Pacing always comes from the tuned profile (older saved profiles used a
+      // slow, clipped cadence); only the user's chosen voice is carried over.
+      const profile = {
+        ...getRecommendedVoiceProfile(companionName, archetype),
+        preferredVoiceName: preferences.voiceProfile?.preferredVoiceName,
+      };
       const voice = findBestVoiceForCompanion(this.voices, profile, companionName);
 
       callbacks?.onStart?.();
@@ -113,9 +118,15 @@ class SpeechService {
       utterance.voice = voice;
     }
 
-    // Natural human pitch (around 1.0 to avoid robotic metallic resampling)
-    utterance.pitch = profile.pitchMultiplier || 1.0;
-    utterance.rate = profile.rateMultiplier || 0.95;
+    // Keep pitch near 1.0 (pitch-shifting sounds metallic) and vary the pace
+    // very slightly between chunks so it doesn't sound like a fixed machine
+    // cadence. Short reactions ("Oh nice.") come out a touch quicker.
+    const basePitch = profile.pitchMultiplier || 1.0;
+    const baseRate = profile.rateMultiplier || 1.0;
+    const jitter = (amount: number) => 1 + (Math.random() * 2 - 1) * amount;
+    utterance.pitch = Math.min(1.15, Math.max(0.85, basePitch * jitter(0.02)));
+    utterance.rate = Math.min(1.2, Math.max(0.85, baseRate * jitter(0.03) * (phrase.length < 40 ? 1.03 : 1)));
+    if (voice?.lang) utterance.lang = voice.lang;
 
     utterance.onboundary = (event) => {
       if (event.name === 'word') {
@@ -124,7 +135,9 @@ class SpeechService {
     };
 
     utterance.onend = () => {
-      const pause = profile.pauseDurationMs || 80;
+      // A breath between chunks, a little longer after questions and exclamations.
+      const base = profile.pauseDurationMs || 220;
+      const pause = base * (/[?!]$/.test(phrase) ? 1.25 : 1) * (0.8 + Math.random() * 0.4);
       setTimeout(() => {
         if (this.isSpeaking) {
           this.playNextPhrase(profile, voice, callbacks);

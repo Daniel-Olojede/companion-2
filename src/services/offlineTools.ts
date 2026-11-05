@@ -458,7 +458,7 @@ function listTool(input: string): ToolReply | null {
     return {
       response: lines.length
         ? `Here's what I know about you:\n${lines.join('\n')}\n\nSay "forget everything about me" if you'd like me to wipe it.`
-        : "I don't know much about you yet. Tell me anything with \"remember that …\".",
+        : "I don't know much about you yet. Just tell me about yourself as we chat and I'll pick things up.",
       skill: 'Memory',
     };
   }
