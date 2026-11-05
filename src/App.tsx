@@ -22,6 +22,7 @@ import { parseExamStudyIntent, solveExamProblem } from './services/examStudy';
 import { parseStudyGuideIntent, generateStudyGuide } from './services/studyGuideService';
 import { parseLanguageTutorIntent, generateLanguageLesson } from './services/languageTutorService';
 import { webSurfingService } from './services/webSurfingService';
+import { fetchCompanionReply, ChatTurn } from './services/companionChat';
 import { CompanionFace } from './components/CompanionFace';
 import { AutonomousHUD } from './components/AutonomousHUD';
 import { InteractionStream } from './components/InteractionStream';
@@ -34,6 +35,7 @@ import confetti from 'canvas-confetti';
 export default function App() {
   const [identity, setIdentity] = useState<CompanionIdentity>(() => loadCompanionIdentity());
   const cognitiveEngineRef = useRef<CognitiveEngine | null>(null);
+  const chatHistoryRef = useRef<ChatTurn[]>([]);
 
   const [mood, setMood] = useState<CompanionMood>('Contemplative');
   const [expression, setExpression] = useState<FacialExpression>('focused');
@@ -295,11 +297,25 @@ export default function App() {
         return;
       }
 
-      // 3. Conversational Dialogue Processing
-      setTimeout(() => {
+      // 6. Conversational Dialogue Processing
+      // The local engine drives mood, face and personality growth; the actual
+      // answer comes from the AI model (falling back to local replies offline).
+      (async () => {
         if (!cognitiveEngineRef.current) return;
 
         const result = cognitiveEngineRef.current.processInput(userInput);
+        const aiReply = await fetchCompanionReply(
+          userInput,
+          cognitiveEngineRef.current.getIdentity(),
+          chatHistoryRef.current
+        );
+        if (aiReply) result.response = aiReply;
+
+        chatHistoryRef.current = [
+          ...chatHistoryRef.current,
+          { role: 'user' as const, text: userInput },
+          { role: 'companion' as const, text: result.response },
+        ].slice(-20);
 
         setMood(result.mood);
         setExpression(result.facialExpression);
@@ -343,7 +359,7 @@ export default function App() {
             });
           }, 8000);
         }
-      }, 350);
+      })();
     },
     [identity, isProcessing]
   );
