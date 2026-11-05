@@ -14,7 +14,7 @@ const CORE_FUNCTIONS: { title: string; text: string }[] = [
   { title: 'Learn from your files', text: 'Give me PDFs, documents, notes, videos, audio or photos and I will remember them and answer questions about them.' },
   { title: 'Help you study', text: 'Summaries, step-by-step maths, study guides, quizzes, translations and language phrases.' },
   { title: 'Be your assistant', text: 'Reminders, timers, to-do list, notes, a private journal, calculator and unit conversions.' },
-  { title: 'Remember you', text: 'Tell me "remember that…" and I will keep it in mind. Everything stays on this device.' },
+  { title: 'Remember you', text: 'I pick up the things you tell me as we chat, like your name, plans and the people in your life, so you never have to repeat yourself. Everything stays on this device.' },
   { title: 'Speak and listen', text: 'I read replies aloud, and you can talk to me with the mic.' },
 ];
 

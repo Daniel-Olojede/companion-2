@@ -12,7 +12,7 @@ export const OFFLINE_CAPABILITIES = [
   'Reason through maths and logic problems step by step, explain concepts, translate, write study notes and teach language phrases (with my on-device brain).',
   'Speak my replies aloud with your device voices and listen for my name hands-free.',
   'Be your personal assistant: reminders and timers ("remind me in 20 minutes to…"), a to-do list, notes, a journal, a calculator, unit conversions, the time and date.',
-  'Remember things about you ("remember that…") and use them to tailor my answers.',
+  'Remember things about you automatically as we talk (your name, people in your life, plans, likes and dislikes) and use them to tailor my answers. Ask "what do you know about me?" to see it, or "forget that…" to remove something.',
 ];
 
 export const ONLINE_ONLY_CAPABILITIES = [

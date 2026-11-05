@@ -1,6 +1,7 @@
 /**
  * What the companion knows about its user, gathered during the first-run
- * introduction and from "remember that…" requests. Stored only on the device.
+ * introduction, from "remember that…" requests and automatically from normal
+ * conversation (see autoMemory.ts). Stored only on the device.
  */
 
 export interface UserProfile {
@@ -48,7 +49,7 @@ export function isOnboarded(): boolean {
 }
 
 /** One short paragraph about the user for the AI prompt. */
-export function userProfileSummary(): string {
+export function userProfileSummary(maxFacts = 30): string {
   const p = loadUserProfile();
   const parts: string[] = [];
   if (p.name) parts.push(`Their name is ${p.name}.`);
@@ -57,7 +58,7 @@ export function userProfileSummary(): string {
   if (p.goals) parts.push(`They want help with ${p.goals}.`);
   if (p.replyStyle === 'short') parts.push('They prefer short, to-the-point replies.');
   if (p.replyStyle === 'detailed') parts.push('They like detailed, thorough explanations.');
-  const facts = p.facts.slice(-8).map((f) => f.text);
-  if (facts.length) parts.push(`Things they asked you to remember: ${facts.join('; ')}.`);
+  const facts = p.facts.slice(-maxFacts).map((f) => f.text.replace(/[.\s]+$/, ''));
+  if (facts.length) parts.push(`Other things you know about them: ${facts.join('; ')}.`);
   return parts.join(' ');
 }

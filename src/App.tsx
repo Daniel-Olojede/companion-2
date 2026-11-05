@@ -36,6 +36,8 @@ import {
   stopLocalReply,
 } from './services/localBrain';
 import { runOfflineTool, startReminderLoop } from './services/offlineTools';
+import { learnFromExchange } from './services/autoMemory';
+import { humanizeReply } from './services/humanize';
 import { isOnboarded, loadUserProfile } from './services/userProfile';
 import { Onboarding, brainProgressLabel } from './components/Onboarding';
 import type { ExtractedContent } from './services/mediaExtraction';
@@ -455,7 +457,7 @@ export default function App() {
           }
 
           if (reply && reply.trim()) {
-            result.response = reply.trim();
+            result.response = humanizeReply(reply.trim());
           } else if (!isBrainReady()) {
             result.response =
               `${result.response}\n\n(My on-device brain is still getting ready: ${brainProgressLabel(getBrainState()).toLowerCase()}. ` +
@@ -468,6 +470,9 @@ export default function App() {
           { role: 'user' as const, text: userInput },
           { role: 'companion' as const, text: result.response },
         ].slice(-20);
+
+        // Quietly pick up anything worth remembering about the user.
+        learnFromExchange(userInput, result.response).catch(() => {});
 
         setMood(result.mood);
         setExpression(result.facialExpression);

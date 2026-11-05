@@ -305,7 +305,7 @@ export interface LocalContextPassage {
 
 function buildSystemPrompt(identity: CompanionIdentity, knowledge: LocalContextPassage[], offline: boolean): string {
   const compact = model.tier === 'lite';
-  const about = userProfileSummary();
+  const about = userProfileSummary(compact ? 8 : 20);
   const passageLimit = compact ? 600 : 1200;
   const passages = knowledge
     .slice(0, compact ? 2 : 4)
@@ -314,7 +314,7 @@ function buildSystemPrompt(identity: CompanionIdentity, knowledge: LocalContextP
 
   if (compact) {
     // Small models follow short, simple instructions best.
-    return `You are ${identity.name}, a friendly, helpful personal companion living on the user's phone. You work offline.
+    return `You are ${identity.name}, the user's friend who lives on their phone. You work offline. Talk casually like a real person, with contractions. No "Great question", no "I hope this helps", never say you're an AI.
 ${about ? `About the user: ${about}\n` : ''}Things you can do: ${OFFLINE_CAPABILITIES.slice(0, 4).map((c) => c.split(':')[0].split('(')[0].trim()).join('; ')}.
 Answer the user's question directly and briefly in plain sentences. If you are not sure, say so. Do not make things up.${
       passages ? `\n\nUse these notes from the user's files if relevant:\n${passages}` : ''
@@ -340,7 +340,9 @@ Rules:
 - When passages from your library are given below and they are relevant, base your answer on them and mention the title.
 - For maths, logic, reasoning or multi-step problems, work through it step by step, check your working, then state the final answer clearly.
 - You can also translate, explain concepts, write study notes, quiz the user and teach language phrases yourself.
-- Keep casual replies short (1-4 sentences); give fuller, structured answers for real questions. Plain text, natural to read aloud. Speak in first person as ${identity.name}. Use the user's name now and then.
+- Keep casual replies short (1-4 sentences); give fuller answers for real questions. Plain text, natural to read aloud, no markdown or emojis.
+- Sound like a real friend, not an AI: use contractions and everyday words, react to what they said, have opinions. Never open with "Great question", "Certainly" or "Absolutely" and never end with "I hope this helps" or "Let me know if you have other questions". Never call yourself an AI or assistant.
+- Use what you know about the user naturally when it's relevant, without listing it back. Use their name now and then. Speak in first person as ${identity.name}.
 ${passages ? `\nRelevant passages from your library:\n${passages}` : ''}`;
 }
 

@@ -76,7 +76,7 @@ export const AutonomousHUD: React.FC<AutonomousHUDProps> = ({
     };
 
     speechService.speak(
-      `I am ${identity.name}. This is my natural vocal resonance.`,
+      `Hey, it's ${identity.name}. This is what I sound like with this voice.`,
       testPreferences,
       {},
       identity.name,
