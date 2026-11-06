@@ -879,3 +879,31 @@ async function transcribeMedia(file: File, onProgress: ProgressFn, signal?: Abor
     partial: partial || undefined,
   };
 }
+
+/**
+ * "What is this?" for the scanner: describes a photo. Uses the online model
+ * when there's a connection, otherwise the on-device image model (downloaded
+ * once, then fully offline). On budget phones the brain is paused meanwhile.
+ */
+export async function describePhoto(photo: Blob, onProgress: ProgressFn): Promise<string> {
+  const file = new File([photo], 'scan.jpg', { type: photo.type || 'image/jpeg' });
+  const jpeg = await imageToJpeg(file, 1280);
+  if (navigator.onLine && jpeg) {
+    onProgress({ stage: 'Looking closely…' });
+    const online = await describeImageOnline(jpeg.blob, 'scan.jpg');
+    if (online) return online;
+  }
+  const lowEnd = isLowEndDevice();
+  if (lowEnd) releaseBrain();
+  try {
+    onProgress({ stage: 'Looking at it on this phone…' });
+    const small = (await imageToJpeg(file, 512))?.blob || photo;
+    const caption = await captionOnDevice(small, onProgress);
+    return caption.replace(/\s+/g, ' ').trim();
+  } finally {
+    if (lowEnd) {
+      unloadMediaModels();
+      warmUpBrainIfCached();
+    }
+  }
+}

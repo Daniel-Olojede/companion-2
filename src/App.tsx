@@ -47,7 +47,24 @@ import { InteractionStream } from './components/InteractionStream';
 import { BookIngestModal } from './components/BookIngestModal';
 import { SkillsDrawer } from './components/SkillsDrawer';
 import { BackgroundTasksModal } from './components/BackgroundTasksModal';
+import { ScanModal, ScanAction } from './components/ScanModal';
+import { LanguagesModal, speakInLanguage } from './components/LanguagesModal';
+import { WhatsNewModal } from './components/WhatsNewModal';
+import { readTextFromImage, prefetchOcr } from './services/ocr';
+import { describePhoto } from './services/mediaExtraction';
+import { detectLanguage, resolveLanguage, LANGUAGES } from './services/offlineTranslator';
+import { solveScience, formatSolution } from './services/solvers';
+import { parseEssayIntent, writeEssay } from './services/essayWriter';
+import { unseenReleases, markReleasesSeen, isWhatsNewQuestion, whatsNewText, Release } from './services/releaseNotes';
 import confetti from 'canvas-confetti';
+
+/** What the camera last saw, so "translate this" / "what is this" can follow up. */
+interface LastScan {
+  text: string;
+  caption?: string;
+  photo: Blob;
+  at: number;
+}
 
 export default function App() {
   const [identity, setIdentity] = useState<CompanionIdentity>(() => loadCompanionIdentity());
@@ -71,6 +88,25 @@ export default function App() {
   const [isWakeWordActive, setIsWakeWordActive] = useState<boolean>(false);
   const [activeTasks, setActiveTasks] = useState<BackgroundTask[]>([]);
   const [brain, setBrain] = useState<BrainState>(() => getBrainState());
+  const [isScanOpen, setIsScanOpen] = useState(false);
+  const [languagesOpen, setLanguagesOpen] = useState<{ text?: string; target?: string } | null>(null);
+  const [whatsNew, setWhatsNew] = useState<Release[]>(() => (isOnboarded() ? unseenReleases() : []));
+  const lastScanRef = useRef<LastScan | null>(null);
+  const scanHandlerRef = useRef<(photo: Blob, action: ScanAction, question?: string) => void>(() => {});
+
+  // Quietly download the offline text scanner (~9 MB) while online, so
+  // scanning works the first time with no internet.
+  useEffect(() => {
+    const go = () => {
+      if (navigator.onLine) prefetchOcr();
+    };
+    const timer = setTimeout(go, 25000);
+    window.addEventListener('online', go);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', go);
+    };
+  }, []);
 
   // On-device brain: downloads automatically on first launch (no button),
   // and simply loads from the device on every launch after that.
@@ -173,6 +209,38 @@ export default function App() {
         return;
       }
 
+      if (/^(?:open |show )?(?:the )?(?:languages?|translator|translation|language settings|offline languages)(?: screen| page| menu)?$/.test(cmd) || /^open (?:the )?(?:translator|languages)/.test(cmd)) {
+        setLanguagesOpen({});
+        replyNow('Here are your languages. Translate, save languages for offline use, or start a lesson.');
+        return;
+      }
+      if (/^(?:scan|open (?:the )?(?:camera|scanner)|use (?:the )?camera|take a (?:photo|picture)|scan (?:something|this|a page|text))$/.test(cmd)) {
+        setIsScanOpen(true);
+        replyNow('Point the camera at it and tap the button, then tell me what you want.');
+        return;
+      }
+      if (isWhatsNewQuestion(userInput)) {
+        setMood('Vibrant');
+        setExpression('playful');
+        replyNow(whatsNewText(), {}, "Here's what's new. I can scan things with the camera, translate languages offline, solve maths, physics and chemistry step by step, and write essays.");
+        return;
+      }
+
+      // Follow-ups about the last thing the camera saw ("translate this", "what is this?").
+      const scan = lastScanRef.current;
+      if (scan && Date.now() - scan.at < 30 * 60 * 1000 && /\b(this|that|it|the (?:text|sign|page|picture|photo|image|scan))\b/.test(cmd) && cmd.split(/\s+/).length <= 12) {
+        if (/^(?:translate|what does (?:this|that|it) say in|say (?:this|that|it) in)/.test(cmd) || /\btranslat/.test(cmd)) {
+          setIsProcessing(false);
+          scanHandlerRef.current(scan.photo, 'ask', userInput);
+          return;
+        }
+        if (/^(?:what(?:'s| is) (?:this|that|it)|identify|describe)/.test(cmd) || /\b(solve|answer|work out|read)\b/.test(cmd)) {
+          setIsProcessing(false);
+          scanHandlerRef.current(scan.photo, 'ask', userInput);
+          return;
+        }
+      }
+
       if (/\b(load|download|wake up|start|retry)\b.*\bbrain\b/.test(cmd)) {
         if (isBrainReady()) {
           replyNow('My brain is already awake and working offline.');
@@ -189,6 +257,36 @@ export default function App() {
         setMood('Vibrant');
         setExpression('playful');
         replyNow(tool.response, { activeSkillInvoked: tool.skill, lifecycleNotice: tool.notice }, tool.spoken);
+        return;
+      }
+
+      // 0b2. Maths, physics and chemistry problems: worked step by step, offline.
+      const solved = solveScience(userInput);
+      if (solved) {
+        setMood('Deep Assimilation');
+        setExpression('focused');
+        replyNow(
+          formatSolution(solved),
+          { activeSkillInvoked: `${solved.subject[0].toUpperCase()}${solved.subject.slice(1)} solver` },
+          solved.spoken || `The answer is ${solved.answer}. The working is on screen.`
+        );
+        return;
+      }
+
+      // 0b3. Essays, letters, speeches and stories.
+      const essayIntent = parseEssayIntent(userInput);
+      if (essayIntent) {
+        setMood('Deep Assimilation');
+        setExpression('focused');
+        const knowledge = await getKnowledgeContext(essayIntent.topic).catch(() => []);
+        const essay = await writeEssay(
+          essayIntent,
+          knowledge,
+          (partial) =>
+            setCurrentInteraction({ userUtterance: userInput, companionResponse: partial, timestamp: Date.now(), isStreaming: true, activeSkillInvoked: 'Essay writer' }),
+          loadUserProfile().name
+        ).catch((err) => `I couldn't finish the essay: ${err?.message || err}`);
+        replyNow(essay, { activeSkillInvoked: 'Essay writer' }, `Your ${essayIntent.type === 'letter' ? 'letter' : 'essay'} on ${essayIntent.topic} is ready on screen.`);
         return;
       }
 
@@ -209,14 +307,13 @@ export default function App() {
       // study guides and exam problems itself instead of the online-only tools.
       const brainHandlesTasks = typeof navigator !== 'undefined' && navigator.onLine === false && isBrainReady();
 
-      const translationIntent = brainHandlesTasks ? null : parseTranslationIntent(userInput);
+      const translationIntent = parseTranslationIntent(userInput);
       if (translationIntent) {
         setMood('Inquisitive');
         setExpression('inquisitive');
 
-        const transResult = await translateText(
-          translationIntent.phrase,
-          translationIntent.targetLang
+        const transResult = await translateText(translationIntent.phrase, translationIntent.targetLang, 'Auto-detect', (stage) =>
+          setCurrentInteraction({ userUtterance: userInput, timestamp: Date.now(), isStreaming: true, lifecycleNotice: stage })
         );
 
         const responseText = `${transResult.translatedText}${
@@ -234,26 +331,14 @@ export default function App() {
 
         setIsProcessing(false);
 
-        // Speak the translation aloud
-        speechService.speak(
-          transResult.translatedText,
-          identity.preferences,
-          {
-            onStart: () => setIsSpeaking(true),
-            onPhoneme: (openness) => setMouthOpenness(openness),
-            onEnd: () => {
-              setIsSpeaking(false);
-              setMouthOpenness(0);
-            },
-          },
-          identity.name,
-          identity.archetype
-        );
+        // Speak the translation aloud with a native voice where the phone has one.
+        const targetKey = resolveLanguage(translationIntent.targetLang);
+        if (targetKey && !speechService.getIsMuted()) speakInLanguage(transResult.translatedText, targetKey);
         return;
       }
 
       // 2. Check for Language Tutoring Intent (e.g. "teach me Japanese", "give me a lesson in Spanish")
-      const languageIntent = brainHandlesTasks ? null : parseLanguageTutorIntent(userInput);
+      const languageIntent = parseLanguageTutorIntent(userInput);
       if (languageIntent) {
         setMood('Inquisitive');
         setExpression('inquisitive');
@@ -521,6 +606,115 @@ export default function App() {
     [identity, isProcessing]
   );
 
+  // Camera scans: translate, identify, read or solve what the camera saw. All on-device.
+  const handleScan = useCallback(
+    async (photo: Blob, action: ScanAction, question?: string) => {
+      const q = (question || '').trim();
+      const ql = q.toLowerCase();
+      let act: ScanAction = action;
+      if (action === 'ask') {
+        if (/translat|in (?:english|french|spanish|yoruba|igbo|hausa|[a-z]+)$|what does (?:it|this) say/.test(ql) && /translat|say in|in [a-z]+$/.test(ql)) act = 'translate';
+        else if (/solve|answer|work out|calculate|balance/.test(ql)) act = 'solve';
+        else if (/^(?:read|what does it say|what does this say)/.test(ql)) act = 'read';
+        else if (/^(?:what(?:'s| is) (?:this|that|it)\??$|identify|describe)/.test(ql)) act = 'what';
+      }
+      const utter = q || ({ translate: 'Translate this', what: 'What is this?', read: 'Read the text', solve: 'Solve this', ask: '' } as Record<ScanAction, string>)[act];
+      const status = (notice: string, partial?: string) =>
+        setCurrentInteraction({ userUtterance: `📷 ${utter}`, companionResponse: partial, timestamp: Date.now(), isStreaming: true, lifecycleNotice: notice });
+      const finish = (text: string, spoken?: string, speakLang?: string) => {
+        setCurrentInteraction({ userUtterance: `📷 ${utter}`, companionResponse: text, timestamp: Date.now(), isStreaming: false, activeSkillInvoked: 'Scanner' });
+        chatHistoryRef.current = [...chatHistoryRef.current, { role: 'user' as const, text: `[scanned a photo] ${utter}` }, { role: 'companion' as const, text }].slice(-20);
+        setIsProcessing(false);
+        if (speakLang && speakLang !== 'english' && !speechService.getIsMuted()) speakInLanguage(spoken || text, speakLang);
+        else
+          speechService.speak(spoken || text, identity.preferences, {
+            onStart: () => setIsSpeaking(true),
+            onPhoneme: (o) => setMouthOpenness(o),
+            onEnd: () => {
+              setIsSpeaking(false);
+              setMouthOpenness(0);
+            },
+          }, identity.name, identity.archetype);
+      };
+
+      setIsProcessing(true);
+      setMood('Inquisitive');
+      setExpression('inquisitive');
+      try {
+        // Re-use what was already read from this photo.
+        let text = lastScanRef.current?.photo === photo ? lastScanRef.current.text : '';
+        if (!text && act !== 'what') {
+          status('Reading the text…');
+          const ocr = await readTextFromImage(photo, (pct, stage) => status(`${stage} ${pct ? pct + '%' : ''}`.trim()));
+          text = ocr.text;
+        }
+        lastScanRef.current = { text, photo, at: Date.now(), caption: lastScanRef.current?.photo === photo ? lastScanRef.current.caption : undefined };
+        const hasText = text.replace(/[^A-Za-z0-9\u00C0-\uFFFF]/g, '').length >= 3;
+
+        if (act === 'read') {
+          if (!hasText) return finish("I couldn't find any readable text in that photo. Try again closer, flatter and in good light.");
+          return finish(`Here's what it says:\n\n${text}`, text);
+        }
+
+        if (act === 'solve') {
+          if (!hasText) return finish("I couldn't read a question in that photo. Try again closer and in good light, with the whole question in view.");
+          const oneLine = text.replace(/\n+/g, ' ');
+          const solved = solveScience(oneLine) || text.split(/\n+/).map((l) => solveScience(l)).find(Boolean) || null;
+          if (solved) return finish(`I read: "${oneLine.slice(0, 300)}"\n\n${formatSolution(solved)}`, solved.spoken || `The answer is ${solved.answer}.`);
+          if (isBrainReady() || getBrainState().status === 'sleeping') {
+            const reply = await generateLocalReply(`Solve this question step by step and give the final answer clearly:\n${text}`, identity, [], [], (p) => status('Working it out…', p));
+            return finish(`I read: "${oneLine.slice(0, 300)}"\n\n${humanizeReply(reply)}`);
+          }
+          return finish(`I read: "${oneLine.slice(0, 300)}"\n\nI couldn't match that to a problem type I can solve offline yet, and my brain is still loading. Try typing the question in a simpler form.`);
+        }
+
+        if (act === 'translate') {
+          if (!hasText) return finish("I couldn't find any words to translate in that photo. Try again closer and in good light.");
+          const named = ql.match(/(?:to|into|in)\s+([a-z]+)\s*\??$/);
+          let target = named ? resolveLanguage(named[1]) : null;
+          const source = detectLanguage(text);
+          if (!target) target = source === 'english' ? null : 'english';
+          if (!target) {
+            setIsProcessing(false);
+            setLanguagesOpen({ text });
+            return finish(`This is already in English:\n\n${text}\n\nWhich language should I put it in? Pick one on the Languages screen, or say "translate this to Yoruba".`);
+          }
+          status(`Translating from ${LANGUAGES[source]?.name || 'the original'} to ${LANGUAGES[target].name}…`);
+          const r = await translateText(text, LANGUAGES[target].name, 'Auto-detect', (stage) => status(stage));
+          return finish(`${LANGUAGES[source]?.name || 'Original'}:\n${text}\n\n${LANGUAGES[target].name}:\n${r.translatedText}`, r.translatedText, target);
+        }
+
+        // 'what' and free-form questions: look at the picture too.
+        let caption = lastScanRef.current?.caption;
+        if (!caption) {
+          status('Looking at it…');
+          caption = await describePhoto(photo, (p) => status(p.stage + (p.percent ? ` ${p.percent}%` : ''))).catch((err) => {
+            console.warn('describe failed', err);
+            return '';
+          });
+          if (lastScanRef.current) lastScanRef.current.caption = caption;
+        }
+        if (act === 'what') {
+          if (!caption && !hasText)
+            return finish(navigator.onLine ? "I couldn't make out what that is. Try another photo with the object filling the frame." : "I need to download my image model once (about 250 MB) before I can recognise objects offline. Connect to the internet and ask me again; after that it works offline.");
+          const textBit = hasText ? `\n\nIt also has writing on it: "${text.slice(0, 400)}"` : '';
+          return finish(`${caption ? `It looks like ${caption.replace(/^(a|an|the)\s/i, (m) => m.toLowerCase())}.` : "I can't tell exactly what it is, but I can read the writing on it."}${textBit}`);
+        }
+        // Free-form question about the photo: let the brain answer with what was seen and read.
+        const context = `The user showed me a photo with the camera. ${caption ? `It shows: ${caption}.` : ''} ${hasText ? `Text in the photo: "${text.slice(0, 1200)}"` : 'There is no readable text in it.'}`;
+        if (isBrainReady() || getBrainState().status === 'sleeping') {
+          const reply = await generateLocalReply(`${context}\n\nQuestion about the photo: ${q}`, identity, [], [], (p) => status('Thinking…', p));
+          return finish(humanizeReply(reply));
+        }
+        return finish(`${caption ? `It looks like ${caption}.` : ''}${hasText ? `\n\nThe text says: "${text.slice(0, 600)}"` : ''}\n\n(My brain is still loading, so that's all I can tell you about it for now.)`.trim());
+      } catch (err: any) {
+        finish(`Something went wrong with the scan: ${err?.message || err}. Try again.`);
+      }
+    },
+    [identity]
+  );
+  scanHandlerRef.current = handleScan;
+
   // Reminders and timers fire while the app is open or in the background.
   useEffect(() => {
     return startReminderLoop((r) => {
@@ -546,6 +740,8 @@ export default function App() {
 
   const handleOnboarded = useCallback(() => {
     setShowOnboarding(false);
+    // New users already heard about every feature during onboarding.
+    markReleasesSeen();
     const name = loadUserProfile().name;
     const greeting = `${name ? `Welcome, ${name}. ` : 'Welcome. '}I'm awake. Ask me anything, give me something to learn with the + button, or say "what can you do?".`;
     setCurrentInteraction({ companionResponse: greeting, timestamp: Date.now(), isStreaming: false });
@@ -834,12 +1030,35 @@ export default function App() {
           isProcessing={isProcessing}
           onSendMessage={handleSendMessage}
           onAttach={() => setIsBookModalOpen(true)}
+          onScan={() => setIsScanOpen(true)}
+          onLanguages={() => setLanguagesOpen({})}
           onStop={() => {
             stopLocalReply();
             speechService.stop();
           }}
         />
       </footer>
+
+      <ScanModal isOpen={isScanOpen} onClose={() => setIsScanOpen(false)} onScan={(p, a, q) => handleScan(p, a, q)} />
+
+      <LanguagesModal
+        isOpen={!!languagesOpen}
+        onClose={() => setLanguagesOpen(null)}
+        companionName={identity.name}
+        initialText={languagesOpen?.text}
+        initialTarget={languagesOpen?.target}
+      />
+
+      {whatsNew.length > 0 && (
+        <WhatsNewModal
+          releases={whatsNew}
+          companionName={identity.name}
+          onClose={() => {
+            markReleasesSeen();
+            setWhatsNew([]);
+          }}
+        />
+      )}
 
       {/* Ingest Book / Document Modal */}
       <BookIngestModal
