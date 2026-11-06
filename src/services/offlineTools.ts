@@ -446,6 +446,19 @@ function listTool(input: string): ToolReply | null {
     updateUserProfile({ name });
     return { response: `Nice to meet you properly, ${name}. I'll call you that from now on.`, skill: 'Memory' };
   }
+  if (/\b(?:change|update|edit|fix|correct|reset) (?:my |the )?age\b|\bmy age is wrong\b|\bi(?:'m| am) actually \d{1,3}\b/i.test(t)) {
+    const age = loadUserProfile().age;
+    return {
+      response: age
+        ? `Sorry, your age is locked at ${age}. It was set once when you told me, and it can't be changed.`
+        : "You haven't told me your age yet. Just say \"I'm 24\" or similar, but heads up: once you tell me, it's permanent and can't be changed.",
+      skill: 'Memory',
+    };
+  }
+  if (/\bhow old am i\b\??$/i.test(t)) {
+    const age = loadUserProfile().age;
+    if (age) return { response: `You told me you're ${age}. That's locked in for good.`, skill: 'Memory' };
+  }
   if (/\bwhat(?:'s| is) my name\b/i.test(t)) {
     const name = loadUserProfile().name;
     return { response: name ? `You're ${name}.` : "You haven't told me yet. Say \"my name is …\" and I'll remember.", skill: 'Memory' };
@@ -454,6 +467,7 @@ function listTool(input: string): ToolReply | null {
     const p = loadUserProfile();
     const lines = [
       p.name && `Your name is ${p.name}.`,
+      p.age && `You're ${p.age} (this one is permanent).`,
       p.occupation && `You're ${p.occupation}.`,
       p.interests && `You're into ${p.interests}.`,
       p.goals && `You wanted my help with ${p.goals}.`,
@@ -469,7 +483,10 @@ function listTool(input: string): ToolReply | null {
   if (/\bforget (?:everything|all) about me\b/i.test(t)) {
     const p = loadUserProfile();
     saveUserProfile({ facts: [], onboardedAt: p.onboardedAt });
-    return { response: "Done. I've forgotten everything you told me about yourself.", skill: 'Memory' };
+    return {
+      response: `Done. I've forgotten everything you told me about yourself${p.age ? `, except your age (${p.age}), which can't be changed or removed` : ''}.`,
+      skill: 'Memory',
+    };
   }
   const forget = t.match(/^forget (?:that\s+)?(.+)$/i);
   if (forget) {

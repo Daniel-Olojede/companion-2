@@ -39,8 +39,10 @@ export interface CompanionPersona {
   catchphrase: string;
   backstory: string;
   favorites: Record<string, string>;
-  /** True once this companion has been checked as unique against everyone else's. */
+  /** Legacy flag from the first uniqueness check (voice + personality only). */
   registered?: boolean;
+  /** True once this companion's name and personality are confirmed unique across all users. */
+  uniqueChecked?: boolean;
 }
 
 export type CompanionMood =

@@ -417,40 +417,68 @@ Return a structured JSON lesson:
 };
 
 /**
- * Records a companion so no two users get the same one. Returns
- * { taken: true } when another user's companion already has this
- * fingerprint, so the app re-rolls its name, voice and personality.
+ * Records a companion so no two users get the same one. A companion's name
+ * and its personality must each be unique across all users. Returns
+ * { taken: true, reason } when another user's companion already has the
+ * name, personality or voice, so the app re-rolls it.
+ *
+ * `grandfathered` companions (ones the user has already met) are never
+ * re-rolled: they reserve whatever name/personality is still free so that
+ * new companions can't copy them.
  */
 const registerCompanion: Handler = async (body) => {
   const clip = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : '');
   const companionId = clip(body.companionId, 80);
   const fingerprint = clip(body.fingerprint, 400);
-  if (!companionId || !fingerprint) throw new HttpError(400, 'companionId and fingerprint are required');
+  const name = clip(body.name, 60).trim();
+  const nameKey = name.toLowerCase().replace(/\s+/g, ' ');
+  const personalityKey = clip(body.personalityKey, 400).trim().toLowerCase();
+  const grandfathered = body.grandfathered === true;
+  if (!companionId || !fingerprint || !nameKey || !personalityKey) {
+    throw new HttpError(400, 'companionId, fingerprint, name and personalityKey are required');
+  }
 
-  const [{ db }, { companions }, { eq }] = await Promise.all([
+  const [{ db }, { companions }, { and, eq, ne, or }] = await Promise.all([
     import('../db/index.ts'),
     import('../db/schema.ts'),
     import('drizzle-orm'),
   ]);
 
-  const [existing] = await db.select().from(companions).where(eq(companions.fingerprint, fingerprint)).limit(1);
-  if (existing) return existing.companionId === companionId ? { ok: true } : { taken: true };
+  const clashes = await db
+    .select()
+    .from(companions)
+    .where(
+      and(
+        ne(companions.companionId, companionId),
+        or(eq(companions.nameKey, nameKey), eq(companions.personalityKey, personalityKey), eq(companions.fingerprint, fingerprint))
+      )
+    );
+  const nameTaken = clashes.some((r) => r.nameKey === nameKey);
+  const personalityTaken = clashes.some((r) => r.personalityKey === personalityKey);
+  const voiceTaken = clashes.some((r) => r.fingerprint === fingerprint);
+
+  if (!grandfathered) {
+    if (nameTaken) return { taken: true, reason: 'name' };
+    if (personalityTaken) return { taken: true, reason: 'personality' };
+    if (voiceTaken) return { taken: true, reason: 'voice' };
+  }
 
   const values = {
     companionId,
-    fingerprint,
-    name: clip(body.name, 60) || 'Companion',
+    name: name || 'Companion',
     voiceId: clip(body.voiceId, 120) || 'unknown',
     archetype: clip(body.archetype, 80) || 'unknown',
+    fingerprint: voiceTaken ? `${fingerprint}#${companionId}` : fingerprint,
+    nameKey: nameTaken ? null : nameKey,
+    personalityKey: personalityTaken ? null : personalityKey,
   };
-  // A companion that was re-rolled keeps its id: replace its old fingerprint.
-  const [mine] = await db.select().from(companions).where(eq(companions.companionId, companionId)).limit(1);
   try {
-    if (mine) await db.update(companions).set(values).where(eq(companions.companionId, companionId));
-    else await db.insert(companions).values(values);
+    // A companion that was re-rolled keeps its id: replace its old keys.
+    await db.insert(companions).values(values).onConflictDoUpdate({ target: companions.companionId, set: values });
   } catch {
-    // Lost a race with another user registering the same fingerprint.
-    return { taken: true };
+    // Lost a race with another user registering the same name or personality.
+    if (grandfathered) return { ok: true };
+    return { taken: true, reason: 'race' };
   }
   return { ok: true };
 };

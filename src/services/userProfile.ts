@@ -7,7 +7,10 @@
 export interface UserProfile {
   name?: string;
   occupation?: string;
-  /** The user's age, so the companion can be about the same age. */
+  /**
+   * The user's age, so the companion can be about the same age. It can only
+   * be set once: after that it is permanent (see saveUserProfile).
+   */
   age?: number;
   interests?: string;
   goals?: string;
@@ -32,8 +35,16 @@ export function loadUserProfile(): UserProfile {
   return { facts: [] };
 }
 
+/** True once the user has given their age; it can't be changed after that. */
+export function isAgeLocked(): boolean {
+  return !!loadUserProfile().age;
+}
+
 export function saveUserProfile(profile: UserProfile): void {
   try {
+    // The age is permanent once set: nothing (forms, chat, "forget everything") can change or remove it.
+    const lockedAge = loadUserProfile().age;
+    if (lockedAge) profile = { ...profile, age: lockedAge };
     localStorage.setItem(KEY, JSON.stringify(profile));
   } catch {
     /* ignore */
