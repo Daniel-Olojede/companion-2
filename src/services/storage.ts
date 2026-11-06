@@ -20,7 +20,8 @@ export function loadCompanionIdentity(): CompanionIdentity {
           parsed.curiosityTension = 30;
         }
         // Companions created before personas existed get their own personality and voice.
-        if (!parsed.persona?.voice?.primary) {
+        // Older companions also choose their own race, background and age.
+        if (!parsed.persona?.voice?.primary || !parsed.persona?.heritage || !parsed.persona?.age) {
           const upgraded = ensurePersona(parsed as CompanionIdentity);
           saveCompanionIdentity(upgraded);
           return upgraded;

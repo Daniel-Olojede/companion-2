@@ -153,6 +153,8 @@ export function storeFacts(candidates: Candidate[], removeTexts: string[] = []):
     }
     const text = tidy(c.text).slice(0, 160);
     if (text.length < 4) continue;
+    const age = text.match(/^is (\d{1,3}) years old$/i);
+    if (age) profile.age = parseInt(age[1], 10);
     const n = norm(text);
     if (facts.some((f) => norm(f.text) === n || norm(f.text).includes(n))) continue;
     const slot = slotOf(text);

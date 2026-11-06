@@ -9,6 +9,7 @@
  * The AI (cloud or on-device) can also use these by adding hidden
  * [[run:command]] tags to its reply; see ASSISTANT_TOOLS_PROMPT.
  */
+import { localHour } from './locale';
 import {
   type ToolReply,
   type Item,
@@ -795,7 +796,7 @@ function briefingTool(t: string): ToolReply | null {
     return { response: lines.join('\n'), spoken: "Here's your week. The details are on screen.", skill: 'Weekly review' };
   }
 
-  const h = new Date().getHours();
+  const h = localHour();
   const greet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
   const dateStr = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   const endToday = startOfDay() + DAY;

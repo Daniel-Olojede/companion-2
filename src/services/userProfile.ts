@@ -7,6 +7,8 @@
 export interface UserProfile {
   name?: string;
   occupation?: string;
+  /** The user's age, so the companion can be about the same age. */
+  age?: number;
   interests?: string;
   goals?: string;
   replyStyle?: 'short' | 'balanced' | 'detailed';
@@ -53,6 +55,7 @@ export function userProfileSummary(maxFacts = 30): string {
   const p = loadUserProfile();
   const parts: string[] = [];
   if (p.name) parts.push(`Their name is ${p.name}.`);
+  if (p.age) parts.push(`They are ${p.age} years old.`);
   if (p.occupation) parts.push(`They are ${p.occupation}.`);
   if (p.interests) parts.push(`They are interested in ${p.interests}.`);
   if (p.goals) parts.push(`They want help with ${p.goals}.`);

@@ -62,7 +62,10 @@ import { unseenReleases, markReleasesSeen, isWhatsNewQuestion, whatsNewText, Rel
 import { runDeviceAction, runTaggedActions } from './services/deviceActions';
 import { ensureUniqueCompanion } from './services/companionRegistry';
 import { autoPrepareNeuralVoice, isNeuralVoiceDisabled, setNeuralVoiceEnabled, getNeuralVoiceState } from './services/neuralVoice';
-import { generatePersona } from './services/genesis';
+import { generatePersona, alignAgeToUser } from './services/genesis';
+import { getSavedLocale, saveLocale, isEnglish, syncClock, onLocaleChange, countryByCode, languageName, LocaleSettings } from './services/locale';
+import { localizeReply, prepareReplyLanguageOffline, brainWritesLanguage } from './services/replyLanguage';
+import { LocaleSetup } from './components/LocaleSetup';
 import { voiceInfo } from './services/voiceCatalog';
 import confetti from 'canvas-confetti';
 import { RELEASES } from './services/releaseNotes';
@@ -81,6 +84,7 @@ import {
   AudioLines,
   Gift,
   CalendarCheck,
+  Globe,
 } from 'lucide-react';
 
 /** What the camera last saw, so "translate this" / "what is this" can follow up. */
@@ -119,8 +123,26 @@ export default function App() {
   const [whatsNew, setWhatsNew] = useState<Release[]>(() => (isOnboarded() ? unseenReleases() : []));
   const [isIdentityCardOpen, setIsIdentityCardOpen] = useState(false);
   const [isOrganiserOpen, setIsOrganiserOpen] = useState(false);
+  // Users who set up before the country/language step existed pick theirs on next launch.
+  const [isLocaleOpen, setIsLocaleOpen] = useState<boolean>(() => isOnboarded() && !getSavedLocale());
   const lastScanRef = useRef<LastScan | null>(null);
   const scanHandlerRef = useRef<(photo: Blob, action: ScanAction, question?: string) => void>(() => {});
+
+  // Keep the clock in sync with the real time when online, and save the
+  // user's language pack so replies stay in their language offline.
+  useEffect(() => {
+    const go = () => {
+      syncClock();
+      setTimeout(() => prepareReplyLanguageOffline(), 40000);
+    };
+    go();
+    window.addEventListener('online', go);
+    const unsub = onLocaleChange(() => prepareReplyLanguageOffline());
+    return () => {
+      window.removeEventListener('online', go);
+      unsub();
+    };
+  }, []);
 
   // Quietly download the offline text scanner (~9 MB) while online, so
   // scanning works the first time with no internet.
@@ -230,14 +252,22 @@ export default function App() {
           identity.archetype
         );
       const replyNow = (text: string, extra: Partial<CurrentInteraction> = {}, spoken?: string) => {
-        setCurrentInteraction({ userUtterance: userInput, companionResponse: text, timestamp: Date.now(), isStreaming: false, ...extra });
-        chatHistoryRef.current = [
-          ...chatHistoryRef.current,
-          { role: 'user' as const, text: userInput },
-          { role: 'companion' as const, text },
-        ].slice(-20);
-        setIsProcessing(false);
-        say(spoken || text);
+        const show = (shown: string, voice?: string) => {
+          setCurrentInteraction({ userUtterance: userInput, companionResponse: shown, timestamp: Date.now(), isStreaming: false, ...extra });
+          chatHistoryRef.current = [
+            ...chatHistoryRef.current,
+            { role: 'user' as const, text: userInput },
+            { role: 'companion' as const, text: shown },
+          ].slice(-20);
+          setIsProcessing(false);
+          say(voice || shown);
+        };
+        if (isEnglish()) return show(text, spoken);
+        // Built-in replies in the user's language: online translation, or the saved pack offline.
+        setCurrentInteraction({ userUtterance: userInput, timestamp: Date.now(), isStreaming: true, ...extra });
+        Promise.all([localizeReply(text), spoken ? localizeReply(spoken) : Promise.resolve(undefined)])
+          .then(([t, sp]) => show(t, sp))
+          .catch(() => show(text, spoken));
       };
 
       // A flashcard quiz in progress takes the user's answer first.
@@ -344,12 +374,16 @@ export default function App() {
           replyNow("I need internet once to fetch a new voice. Ask me again when you're online.");
           return;
         }
-        const wantMale = /\b(?:man|guy|boy|male)\b/.test(cmd);
-        const wantFemale = /\b(?:woman|girl|lady|female)\b/.test(cmd);
-        const gender = wantMale ? 'male' : wantFemale ? 'female' : identity.persona?.gender;
-        const fresh = generatePersona(gender);
+        // The companion chose its own gender, so a new voice always stays within it.
+        const ownGender = identity.persona?.gender;
+        const asked = /\b(?:man|guy|boy|male)\b/.test(cmd) ? 'male' : /\b(?:woman|girl|lady|female)\b/.test(cmd) ? 'female' : null;
+        if (asked && ownGender && asked !== ownGender) {
+          replyNow(`Ha, nice try. I'm ${ownGender === 'female' ? 'a woman' : 'a man'}, that's just who I am. I can try a different voice that still sounds like me though. Say "new voice".`);
+          return;
+        }
+        const fresh = generatePersona(ownGender, identity.persona?.age);
         const persona = identity.persona
-          ? { ...identity.persona, gender: fresh.gender, accent: fresh.accent, voice: fresh.voice, registered: false }
+          ? { ...identity.persona, accent: fresh.accent, voice: fresh.voice, registered: false }
           : fresh;
         const updated = { ...identity, persona };
         handleUpdateIdentity(updated);
@@ -359,6 +393,13 @@ export default function App() {
         const a = voiceInfo(persona.voice.primary)?.label;
         const b = voiceInfo(persona.voice.secondary)?.label;
         replyNow(`How's this? It's a new blend, mostly ${a} with a bit of ${b}. Say "new voice" again if you want another one.`);
+        return;
+      }
+
+      // 0a2b. Change country, language or time zone.
+      if (/\b(?:change|switch|set|update) (?:my |your |the )?(?:language|country|time ?zone|region|location)\b|\b(?:speak|talk|reply) (?:to me )?in another language\b/.test(cmd)) {
+        setIsLocaleOpen(true);
+        replyNow("Sure. Pick your country and language and I'll switch over.");
         return;
       }
 
@@ -636,7 +677,9 @@ export default function App() {
           let reply: string | null = offline
             ? null
             : await fetchCompanionReply(userInput, currentIdentity, chatHistoryRef.current, knowledge);
+          const fromAi = !!reply;
 
+          let usedBrain = false;
           // Offline (or the online AI is unavailable): think on-device.
           if (!reply && isBrainReady()) {
             try {
@@ -650,6 +693,7 @@ export default function App() {
                   isStreaming: true,
                 });
               });
+              usedBrain = true;
             } catch (err) {
               console.warn('On-device brain failed:', err);
               reply = null;
@@ -682,6 +726,11 @@ export default function App() {
             }
           }
 
+          // The brain writes in English for languages it doesn't write well: translate (offline pack or online).
+          if (reply && reply.trim() && !isEnglish() && (!usedBrain ? !fromAi : !brainWritesLanguage())) {
+            reply = await localizeReply(reply);
+          }
+
           if (reply && reply.trim()) {
             result.response = humanizeReply(reply.trim());
           } else if (!isBrainReady()) {
@@ -698,7 +747,16 @@ export default function App() {
         ].slice(-20);
 
         // Quietly pick up anything worth remembering about the user.
-        learnFromExchange(userInput, result.response).catch(() => {});
+        learnFromExchange(userInput, result.response)
+          .then(() => {
+            // Once the companion learns the user's age, it settles on an age close to theirs.
+            const engineIdentity = cognitiveEngineRef.current?.getIdentity();
+            const age = loadUserProfile().age;
+            if (!engineIdentity || !age) return;
+            const aligned = alignAgeToUser(engineIdentity, age);
+            if (aligned !== engineIdentity) handleUpdateIdentityRef.current(aligned);
+          })
+          .catch(() => {});
 
         setMood(result.mood);
         setExpression(result.facialExpression);
@@ -858,7 +916,9 @@ export default function App() {
 
   // Reminders and timers fire while the app is open or in the background.
   useEffect(() => {
-    return startReminderLoop((r) => {
+    return startReminderLoop(async (r) => {
+      // Reminders are shown and read out in the user's language.
+      r = { ...r, text: await localizeReply(r.text) };
       setMood('Inquisitive');
       setExpression('inquisitive');
       setCurrentInteraction({
@@ -879,12 +939,21 @@ export default function App() {
     });
   }, [identity.preferences, identity.name, identity.archetype]);
 
-  const handleOnboarded = useCallback(() => {
+  const handleOnboarded = useCallback(async () => {
     setShowOnboarding(false);
     // New users already heard about every feature during onboarding.
     markReleasesSeen();
-    const name = loadUserProfile().name;
-    const greeting = `${name ? `Welcome, ${name}. ` : 'Welcome. '}I'm awake. Ask me anything, give me something to learn with the + button, or say "what can you do?".`;
+    const { name, age } = loadUserProfile();
+    // The companion settles on an age close to the user's (its gender and race are its own).
+    if (age) {
+      const current = cognitiveEngineRef.current?.getIdentity() || identity;
+      const aligned = alignAgeToUser(current, age);
+      if (aligned !== current) handleUpdateIdentityRef.current(aligned);
+    }
+    prepareReplyLanguageOffline();
+    const greeting = await localizeReply(
+      `${name ? `Welcome, ${name}. ` : 'Welcome. '}I'm awake. Ask me anything, give me something to learn with the + button, or say "what can you do?".`
+    );
     setCurrentInteraction({ companionResponse: greeting, timestamp: Date.now(), isStreaming: false });
     speechService.speak(greeting, identity.preferences, {
       onStart: () => setIsSpeaking(true),
@@ -1139,6 +1208,7 @@ export default function App() {
             { key: 'organiser', label: 'My day', hint: 'To-dos, habits, spending, flashcards, mood', icon: <CalendarCheck className="w-4 h-4" />, onSelect: () => setIsOrganiserOpen(true) },
             { key: 'teach', label: 'Teach me', hint: 'Learn from a file, video or photo', icon: <BookOpen className="w-4 h-4" />, onSelect: () => setIsBookModalOpen(true) },
             { key: 'scan', label: 'Scan', hint: 'Translate, identify or solve with the camera', icon: <ScanLine className="w-4 h-4" />, onSelect: () => setIsScanOpen(true) },
+            { key: 'locale', label: 'Country and language', hint: `${countryByCode(getSavedLocale()?.country)?.name || 'Not set'} · ${languageName()}`, icon: <Globe className="w-4 h-4" />, onSelect: () => setIsLocaleOpen(true) },
             { key: 'languages', label: 'Languages', hint: 'Translate and learn, offline', icon: <Languages className="w-4 h-4" />, onSelect: () => setLanguagesOpen({}) },
             { key: 'mute', label: isMuted ? 'Unmute voice' : 'Mute voice', hint: isMuted ? 'Hear replies out loud again' : 'Reply in text only', icon: isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />, active: isMuted, onSelect: toggleMute },
             { key: 'handsfree', label: isWakeWordActive ? 'Stop hands-free' : 'Hands-free', hint: `Say "${identity.name}" to talk without tapping`, icon: <Ear className="w-4 h-4" />, active: isWakeWordActive, onSelect: handleToggleWakeWord },
@@ -1148,10 +1218,32 @@ export default function App() {
             { key: 'tasks', label: 'Background tasks', hint: activeTasks.length ? `${activeTasks.length} running` : 'Nothing running', icon: <ListChecks className="w-4 h-4" />, badge: activeTasks.length, onSelect: () => setIsTasksModalOpen(true) },
             { key: 'profile', label: `About ${identity.name}`, hint: 'Personality and voice settings', icon: <UserRound className="w-4 h-4" />, onSelect: () => setIsIdentityCardOpen(true) },
             { key: 'whatsnew', label: "What's new", hint: 'Latest updates', icon: <Gift className="w-4 h-4" />, onSelect: () => setWhatsNew(RELEASES.slice(0, 3)) },
-  ], [isMuted, isWakeWordActive, identity.name, identity.skills.length, activeTasks.length, toggleMute, handleToggleWakeWord, handleSendMessage, handleTriggerSpontaneous]);
+  ], [isMuted, isWakeWordActive, isLocaleOpen, identity.name, identity.skills.length, activeTasks.length, toggleMute, handleToggleWakeWord, handleSendMessage, handleTriggerSpontaneous]);
 
   if (showOnboarding) {
     return <Onboarding identity={identity} brain={brain} onDone={handleOnboarded} />;
+  }
+
+  if (isLocaleOpen) {
+    const firstTime = !getSavedLocale();
+    return (
+      <div className="fixed inset-0 z-50 bg-[#03060f] text-slate-100 overflow-y-auto overscroll-contain" style={{ touchAction: 'pan-y' }}>
+        <div className="min-h-full w-full max-w-md mx-auto px-5 py-8 flex flex-col">
+          <LocaleSetup
+            color={identity.preferences.themeAuraHex || '#38bdf8'}
+            submitLabel="Save"
+            subtitle={firstTime ? "New: I can keep to your local time and talk to you in your own language. It all works offline." : undefined}
+            onCancel={firstTime ? undefined : () => setIsLocaleOpen(false)}
+            onSave={(l: LocaleSettings) => {
+              saveLocale(l);
+              setIsLocaleOpen(false);
+              const msg = `Done. I'm on ${countryByCode(l.country)?.name || l.country} time now and I'll talk to you in ${languageName(l.language)}.`;
+              localizeReply(msg).then((t) => setCurrentInteraction({ companionResponse: t, timestamp: Date.now(), isStreaming: false }));
+            }}
+          />
+        </div>
+      </div>
+    );
   }
 
   return (

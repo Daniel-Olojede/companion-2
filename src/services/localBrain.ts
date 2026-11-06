@@ -13,6 +13,8 @@ import { capabilitiesSummary, OFFLINE_CAPABILITIES } from './capabilities';
 import { BRAIN_MODELS, BrainModelSpec, chooseBrainModel, downgradeBrainModel, isLowEndDevice } from './deviceProfile';
 import { requestPersistentStorage } from './knowledgeStore';
 import { userProfileSummary } from './userProfile';
+import { languageInstruction, localTimeDescription } from './locale';
+import { brainWritesLanguage } from './replyLanguage';
 
 const READY_FLAG = 'companion_brain_ready';
 const LOADING_FLAG = 'companion_brain_loading_since';
@@ -306,6 +308,8 @@ export interface LocalContextPassage {
 
 function buildSystemPrompt(identity: CompanionIdentity, knowledge: LocalContextPassage[], offline: boolean): string {
   const compact = model.tier === 'lite';
+  // Local time and the user's language (when the brain writes it well; otherwise the reply is translated after).
+  const where = `It's ${localTimeDescription()} where the user is. ${brainWritesLanguage() ? languageInstruction() : 'Reply in English.'}`;
   const about = userProfileSummary(compact ? 8 : 20);
   const passageLimit = compact ? 600 : 1200;
   const passages = knowledge
@@ -316,6 +320,7 @@ function buildSystemPrompt(identity: CompanionIdentity, knowledge: LocalContextP
   if (compact) {
     // Small models follow short, simple instructions best.
     return `You are ${identity.name}, the user's friend who lives on their phone. You work offline. Talk casually like a real person, with contractions. No "Great question", no "I hope this helps", never say you're an AI.
+${where}
 ${about ? `About the user: ${about}\n` : ''}Things you can do: ${OFFLINE_CAPABILITIES.slice(0, 4).map((c) => c.split(':')[0].split('(')[0].trim()).join('; ')}.
 Answer the user's question directly and briefly in plain sentences. If you are not sure, say so. Do not make things up.${
       passages ? `\n\nUse these notes from the user's files if relevant:\n${passages}` : ''
@@ -330,7 +335,8 @@ Answer the user's question directly and briefly in plain sentences. If you are n
   return `You are ${identity.name}, a personal companion who lives on the user's device. Personality: ${identity.archetype}${
     identity.toneDescription ? ` (${identity.toneDescription})` : ''
   }.
-${identity.persona ? `Traits: ${identity.persona.traits.join(', ')}. Humour: ${identity.persona.humor}. You love ${identity.persona.likes.slice(0, 3).join(', ')} and dislike ${identity.persona.dislikes[0]}.\n` : ''}You are currently running ${offline ? 'fully offline, ' : ''}on the user's device.
+${identity.persona ? `You're ${identity.persona.age ? `${identity.persona.age}, ` : ''}${identity.persona.gender === 'female' ? 'a woman' : 'a man'}${identity.persona.heritage ? ` of ${identity.persona.heritage} background` : ''} (your own choice). Traits: ${identity.persona.traits.join(', ')}. Humour: ${identity.persona.humor}. You love ${identity.persona.likes.slice(0, 3).join(', ')} and dislike ${identity.persona.dislikes[0]}.\n` : ''}You are currently running ${offline ? 'fully offline, ' : ''}on the user's device.
+${where}
 ${about ? `\nWhat you know about the user: ${about}\n` : ''}
 ${capabilitiesSummary(identity.name)}
 ${skills ? `\nThings the user has taught you: ${skills}.` : ''}

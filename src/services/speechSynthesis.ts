@@ -6,6 +6,8 @@ import {
   normaliseForSpeech,
 } from './voiceProfiles';
 import { isNeuralVoiceReady, neuralChunks, playNeural, NeuralPlayback } from './neuralVoice';
+import { getLocale, speechTag, LANGUAGE_TAGS } from './locale';
+import { detectLanguage } from './offlineTranslator';
 
 export interface SpeechCallback {
   onStart?: () => void;
@@ -25,6 +27,8 @@ class SpeechService {
   private personaVoice: PersonaVoice | null = null;
   private neural: NeuralPlayback | null = null;
   private speakToken = 0;
+  /** Language of the text being spoken when it isn't English. */
+  private speakLang: string | null = null;
 
   /** The companion's own blended neural voice (used whenever it's ready). */
   public setPersonaVoice(voice: PersonaVoice | null | undefined): void {
@@ -66,7 +70,10 @@ class SpeechService {
     companionName: string = 'Vesper',
     archetype: string = 'Poetic Cynic'
   ): void {
-    const neuralOk = !!this.personaVoice && isNeuralVoiceReady() && !preferences.voiceProfile?.preferredVoiceName;
+    // The natural voice only speaks English; other languages use a native phone voice.
+    const lang = getLocale().language;
+    this.speakLang = lang !== 'english' && detectLanguage(text) !== 'english' ? lang : null;
+    const neuralOk = !this.speakLang && !!this.personaVoice && isNeuralVoiceReady() && !preferences.voiceProfile?.preferredVoiceName;
     if (this.isMuted || (!this.synth && !neuralOk)) {
       this.simulateSpeechWithoutAudio(text, callbacks);
       return;
@@ -144,7 +151,13 @@ class SpeechService {
         ...(this.personaVoice ? { timbre: (/^[ab]f_/.test(this.personaVoice.primary) ? 'velveteen' : 'resonant') as 'velveteen' | 'resonant' } : {}),
         preferredVoiceName: preferences.voiceProfile?.preferredVoiceName,
       };
-      const voice = findBestVoiceForCompanion(this.voices, profile, companionName);
+      let voice = findBestVoiceForCompanion(this.voices, profile, companionName);
+      if (this.speakLang) {
+        const base = LANGUAGE_TAGS[this.speakLang] || 'en';
+        const full = speechTag().toLowerCase();
+        const native = this.voices.filter((v) => v.lang.toLowerCase().replace('_', '-').startsWith(base));
+        voice = native.find((v) => v.lang.toLowerCase().replace('_', '-') === full) || native[0] || null;
+      }
 
       callbacks?.onStart?.();
       this.startMouthSimulation(callbacks?.onPhoneme);
@@ -188,6 +201,7 @@ class SpeechService {
     utterance.pitch = Math.min(1.15, Math.max(0.85, basePitch * jitter(0.02)));
     utterance.rate = Math.min(1.2, Math.max(0.85, baseRate * jitter(0.03) * (phrase.length < 40 ? 1.03 : 1)));
     if (voice?.lang) utterance.lang = voice.lang;
+    else if (this.speakLang) utterance.lang = speechTag();
 
     utterance.onboundary = (event) => {
       if (event.name === 'word') {

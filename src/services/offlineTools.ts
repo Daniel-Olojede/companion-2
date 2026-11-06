@@ -5,6 +5,7 @@
  * Everything is stored on the device.
  */
 import { loadUserProfile, saveUserProfile, updateUserProfile } from './userProfile';
+import { atLocalTime, now } from './locale';
 import { runLifeTool } from './lifeTools';
 
 export interface ToolReply {
@@ -162,11 +163,8 @@ function parseClockTime(text: string): number | null {
   if (h > 23 || min > 59) return null;
   if (ap === 'pm' && h < 12) h += 12;
   if (ap === 'am' && h === 12) h = 0;
-  const d = new Date();
-  if (/\btomorrow\b/i.test(text)) d.setDate(d.getDate() + 1);
-  d.setHours(h, min, 0, 0);
-  if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
-  return d.getTime();
+  // Wall-clock time in the user's chosen time zone.
+  return atLocalTime(h, min, /\btomorrow\b/i.test(text) ? 1 : 0, false);
 }
 
 export function humanDuration(ms: number): string {
@@ -221,10 +219,7 @@ function reminderTool(input: string): ToolReply | null {
     }
     if (!due) due = parseClockTime(body);
     if (!due && /\btomorrow\b/i.test(body)) {
-      const d = new Date();
-      d.setDate(d.getDate() + 1);
-      d.setHours(9, 0, 0, 0);
-      due = d.getTime();
+      due = atLocalTime(9, 0, 1, true);
     }
     let what = body
       .replace(/\bin\s+[^,]+?(?=\s+(?:to|that|about)\b|$)/i, '')
@@ -412,10 +407,10 @@ function conversionTool(input: string): ToolReply | null {
 function timeTool(input: string): ToolReply | null {
   const t = input.toLowerCase();
   if (/\bwhat(?:'s| is)? (?:the )?time\b|\btime is it\b/.test(t)) {
-    return { response: `It's ${fmtTime(Date.now())}.`, skill: 'Clock' };
+    return { response: `It's ${fmtTime(now())}.`, skill: 'Clock' };
   }
   if (/\bwhat(?:'s| is)? (?:the |today'?s )?date\b|\bwhat day is (?:it|today)\b|\btoday'?s date\b/.test(t)) {
-    const d = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const d = new Date(now()).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     return { response: `Today is ${d}.`, skill: 'Calendar' };
   }
   const until = t.match(/how many days (?:until|till|to|before) (.+?)\??$/);

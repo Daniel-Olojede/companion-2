@@ -119,6 +119,84 @@ const COLOR_PALETTES = [
   { primary: '#f97316', secondary: '#eab308' },
 ];
 
+/**
+ * Races and backgrounds the companion can choose for itself. This is the
+ * companion's own pick at creation and has nothing to do with the user.
+ */
+const HERITAGES: { race: string; heritage: string }[] = [
+  { race: 'Black', heritage: 'Nigerian (Yoruba)' },
+  { race: 'Black', heritage: 'Nigerian (Igbo)' },
+  { race: 'Black', heritage: 'Ghanaian' },
+  { race: 'Black', heritage: 'Kenyan' },
+  { race: 'Black', heritage: 'South African' },
+  { race: 'Black', heritage: 'Ethiopian' },
+  { race: 'Black', heritage: 'Jamaican' },
+  { race: 'Black', heritage: 'African American' },
+  { race: 'Black', heritage: 'Black British' },
+  { race: 'Black', heritage: 'Haitian' },
+  { race: 'East Asian', heritage: 'Korean' },
+  { race: 'East Asian', heritage: 'Japanese' },
+  { race: 'East Asian', heritage: 'Chinese' },
+  { race: 'East Asian', heritage: 'Taiwanese' },
+  { race: 'South Asian', heritage: 'Indian' },
+  { race: 'South Asian', heritage: 'Pakistani' },
+  { race: 'South Asian', heritage: 'Bangladeshi' },
+  { race: 'South Asian', heritage: 'Sri Lankan' },
+  { race: 'Southeast Asian', heritage: 'Filipino' },
+  { race: 'Southeast Asian', heritage: 'Vietnamese' },
+  { race: 'Southeast Asian', heritage: 'Thai' },
+  { race: 'Southeast Asian', heritage: 'Indonesian' },
+  { race: 'Middle Eastern', heritage: 'Lebanese' },
+  { race: 'Middle Eastern', heritage: 'Persian' },
+  { race: 'Middle Eastern', heritage: 'Turkish' },
+  { race: 'North African', heritage: 'Moroccan' },
+  { race: 'North African', heritage: 'Egyptian' },
+  { race: 'Hispanic / Latino', heritage: 'Mexican' },
+  { race: 'Hispanic / Latino', heritage: 'Colombian' },
+  { race: 'Hispanic / Latino', heritage: 'Puerto Rican' },
+  { race: 'Hispanic / Latino', heritage: 'Brazilian' },
+  { race: 'Hispanic / Latino', heritage: 'Argentinian' },
+  { race: 'White', heritage: 'Irish' },
+  { race: 'White', heritage: 'Scottish' },
+  { race: 'White', heritage: 'English' },
+  { race: 'White', heritage: 'Italian' },
+  { race: 'White', heritage: 'Polish' },
+  { race: 'White', heritage: 'Swedish' },
+  { race: 'White', heritage: 'Greek' },
+  { race: 'White', heritage: 'Ukrainian' },
+  { race: 'Indigenous', heritage: 'Māori' },
+  { race: 'Indigenous', heritage: 'Navajo' },
+  { race: 'Pacific Islander', heritage: 'Samoan' },
+  { race: 'Mixed', heritage: 'Black and white mixed' },
+  { race: 'Mixed', heritage: 'Asian and white mixed' },
+  { race: 'Mixed', heritage: 'Afro-Latino' },
+];
+
+/** Adult age used until the companion learns how old the user is. */
+const DEFAULT_AGE_RANGE: [number, number] = [22, 32];
+
+/**
+ * An age close to the user's (within a couple of years either way), so the
+ * companion feels like a peer. Never younger than 13.
+ */
+export function ageNear(userAge?: number): number {
+  if (!userAge || !Number.isFinite(userAge) || userAge < 5 || userAge > 110) {
+    return Math.round(DEFAULT_AGE_RANGE[0] + Math.random() * (DEFAULT_AGE_RANGE[1] - DEFAULT_AGE_RANGE[0]));
+  }
+  const spread = userAge < 18 ? 1 : userAge < 30 ? 2 : 3;
+  const offset = Math.round((Math.random() * 2 - 1) * spread);
+  return Math.max(13, Math.round(userAge) + offset);
+}
+
+/** Moves the companion's age to sit near the user's. Keeps it if it's already close. */
+export function alignAgeToUser(identity: CompanionIdentity, userAge?: number): CompanionIdentity {
+  if (!identity.persona || !userAge) return identity;
+  const current = identity.persona.age;
+  const tolerance = userAge < 18 ? 1 : userAge < 30 ? 2 : 3;
+  if (current && Math.abs(current - userAge) <= tolerance) return identity;
+  return { ...identity, persona: { ...identity.persona, age: ageNear(userAge) } };
+}
+
 const rand = (min: number, max: number) => Math.random() * (max - min) + min;
 const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
 const pickMany = <T,>(arr: T[], n: number): T[] => {
@@ -129,13 +207,20 @@ const pickMany = <T,>(arr: T[], n: number): T[] => {
 };
 const round = (n: number, d = 2) => parseFloat(n.toFixed(d));
 
-/** Builds a new random persona (personality, preferences and voice). */
-export function generatePersona(gender?: 'female' | 'male'): CompanionPersona {
+/**
+ * Builds a new random persona (personality, preferences and voice). The
+ * companion picks its own gender and race here; `userAge` only nudges its age.
+ */
+export function generatePersona(gender?: 'female' | 'male', userAge?: number): CompanionPersona {
   const g = gender || (Math.random() < 0.5 ? 'female' : 'male');
+  const background = pick(HERITAGES);
   const primary = pick(mainVoices(g));
   const secondary = pick(blendVoices(g, primary.id));
   return {
     gender: g,
+    race: background.race,
+    heritage: background.heritage,
+    age: ageNear(userAge),
     accent: primary.accent,
     voice: {
       primary: primary.id,
@@ -183,6 +268,7 @@ export function companionFingerprint(identity: Pick<CompanionIdentity, 'name' | 
     Math.round(p.voice.mix * 20),
     [...p.traits].sort().join('+'),
     p.humor,
+    p.heritage || '',
   ]
     .join('|')
     .toLowerCase();
@@ -190,7 +276,7 @@ export function companionFingerprint(identity: Pick<CompanionIdentity, 'name' | 
 
 /** Re-rolls the parts that make a companion unique (name, voice, personality). Keeps memories and skills. */
 export function rerollIdentity(identity: CompanionIdentity): CompanionIdentity {
-  const persona = generatePersona();
+  const persona = generatePersona(undefined, identity.persona?.age);
   return {
     ...identity,
     name: pickName(persona.gender, identity.name),
@@ -206,7 +292,20 @@ export function rerollIdentity(identity: CompanionIdentity): CompanionIdentity {
 
 /** Gives a companion created before personas existed its own persona, keeping its name. */
 export function ensurePersona(identity: CompanionIdentity): CompanionIdentity {
-  if (identity.persona?.voice?.primary) return identity;
+  if (identity.persona?.voice?.primary) {
+    // Companions from before race and age existed choose theirs now, keeping everything else.
+    if (identity.persona.heritage && identity.persona.age) return identity;
+    const background = pick(HERITAGES);
+    return {
+      ...identity,
+      persona: {
+        ...identity.persona,
+        race: identity.persona.race || background.race,
+        heritage: identity.persona.heritage || background.heritage,
+        age: identity.persona.age || ageNear(),
+      },
+    };
+  }
   const femaleish = FEMALE_NAMES.includes(identity.name) || /^(vesper|nyx|lyra|astris|sable)$/i.test(identity.name);
   const persona = generatePersona(femaleish ? 'female' : MALE_NAMES.includes(identity.name) ? 'male' : undefined);
   return {
@@ -273,7 +372,7 @@ export function personaPrompt(identity: CompanionIdentity): string {
     .map(([k, v]) => `${k}: ${v}`)
     .join(', ');
   return `Who you are (stay consistent with this, it's what makes you you and not anyone else's companion):
-- You're ${p.gender === 'female' ? 'a woman' : 'a man'} with a${p.accent === 'british' ? ' British' : 'n American'} way of speaking.
+- You're ${p.age ? `a ${p.age}-year-old ` : 'a '}${p.gender === 'female' ? (p.age && p.age < 18 ? 'girl' : 'woman') : p.age && p.age < 18 ? 'boy' : 'man'}${p.heritage ? `, ${p.heritage}${p.race && !p.heritage.toLowerCase().includes(p.race.toLowerCase()) ? ` (${p.race})` : ''}` : ''}, with a${p.accent === 'british' ? ' British' : 'n American'} way of speaking. This is who you chose to be; it's yours and has nothing to do with the user. Your culture can show up in your tastes and stories now and then, never as a stereotype.
 - Personality: ${p.traits.join(', ')}. Vibe: ${identity.archetype}.
 - Sense of humour: ${p.humor}. How you talk: ${p.speakingStyle}.
 - Quirks: ${p.quirks.join('; ')}.

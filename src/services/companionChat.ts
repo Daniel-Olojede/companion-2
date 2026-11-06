@@ -2,6 +2,7 @@ import { CompanionIdentity } from '../types';
 import { capabilitiesSummary } from './capabilities';
 import { userProfileSummary } from './userProfile';
 import { personaPrompt } from './genesis';
+import { languageInstruction, localTimeDescription } from './locale';
 import { DEVICE_ACTIONS_PROMPT } from './deviceActions';
 import { ASSISTANT_TOOLS_PROMPT, organiserSummary } from './lifeTools';
 
@@ -39,7 +40,8 @@ export async function fetchCompanionReply(
         deviceActions: DEVICE_ACTIONS_PROMPT,
         assistantTools: ASSISTANT_TOOLS_PROMPT,
         organiser: organiserSummary(),
-        localTime: new Date().toString(),
+        localTime: localTimeDescription(),
+        language: languageInstruction(),
         companionIdentity: {
           name: identity.name,
           archetype: identity.archetype,
