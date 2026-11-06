@@ -62,6 +62,21 @@ import { autoPrepareNeuralVoice, isNeuralVoiceDisabled, setNeuralVoiceEnabled, g
 import { generatePersona } from './services/genesis';
 import { voiceInfo } from './services/voiceCatalog';
 import confetti from 'canvas-confetti';
+import { RELEASES } from './services/releaseNotes';
+import {
+  BookOpen,
+  ScanLine,
+  Languages,
+  Volume2,
+  VolumeX,
+  Ear,
+  Sparkles,
+  Brain,
+  ListChecks,
+  UserRound,
+  AudioLines,
+  Gift,
+} from 'lucide-react';
 
 /** What the camera last saw, so "translate this" / "what is this" can follow up. */
 interface LastScan {
@@ -96,6 +111,7 @@ export default function App() {
   const [isScanOpen, setIsScanOpen] = useState(false);
   const [languagesOpen, setLanguagesOpen] = useState<{ text?: string; target?: string } | null>(null);
   const [whatsNew, setWhatsNew] = useState<Release[]>(() => (isOnboarded() ? unseenReleases() : []));
+  const [isIdentityCardOpen, setIsIdentityCardOpen] = useState(false);
   const lastScanRef = useRef<LastScan | null>(null);
   const scanHandlerRef = useRef<(photo: Blob, action: ScanAction, question?: string) => void>(() => {});
 
@@ -1083,7 +1099,7 @@ export default function App() {
   }
 
   return (
-    <div className="relative w-screen h-screen flex flex-col justify-between overflow-hidden bg-[#03060f] text-slate-100">
+    <div className="relative w-screen h-screen h-[100dvh] flex flex-col justify-between overflow-hidden bg-[#03060f] text-slate-100">
       {/* Top Minimalist Autonomous HUD */}
       <AutonomousHUD
         identity={identity}
@@ -1099,6 +1115,8 @@ export default function App() {
         onTriggerSpontaneousThought={handleTriggerSpontaneous}
         onUpdateIdentity={handleUpdateIdentity}
         activeBackgroundTaskCount={activeTasks.length}
+        identityCardOpen={isIdentityCardOpen}
+        onIdentityCardChange={setIsIdentityCardOpen}
       />
 
       {/* Main Viewport: Autonomous Facial Interface Dominating 75%+ of Space */}
@@ -1120,9 +1138,19 @@ export default function App() {
           identity={identity}
           isProcessing={isProcessing}
           onSendMessage={handleSendMessage}
-          onAttach={() => setIsBookModalOpen(true)}
-          onScan={() => setIsScanOpen(true)}
-          onLanguages={() => setLanguagesOpen({})}
+          menuItems={[
+            { key: 'teach', label: 'Teach me', hint: 'Learn from a file, video or photo', icon: <BookOpen className="w-4 h-4" />, onSelect: () => setIsBookModalOpen(true) },
+            { key: 'scan', label: 'Scan', hint: 'Translate, identify or solve with the camera', icon: <ScanLine className="w-4 h-4" />, onSelect: () => setIsScanOpen(true) },
+            { key: 'languages', label: 'Languages', hint: 'Translate and learn, offline', icon: <Languages className="w-4 h-4" />, onSelect: () => setLanguagesOpen({}) },
+            { key: 'mute', label: isMuted ? 'Unmute voice' : 'Mute voice', hint: isMuted ? 'Hear replies out loud again' : 'Reply in text only', icon: isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />, active: isMuted, onSelect: toggleMute },
+            { key: 'handsfree', label: isWakeWordActive ? 'Stop hands-free' : 'Hands-free', hint: `Say "${identity.name}" to talk without tapping`, icon: <Ear className="w-4 h-4" />, active: isWakeWordActive, onSelect: handleToggleWakeWord },
+            { key: 'newvoice', label: 'New voice', hint: 'Try a different voice blend', icon: <AudioLines className="w-4 h-4" />, onSelect: () => handleSendMessage('new voice') },
+            { key: 'thought', label: 'Share a thought', hint: 'Hear what is on my mind', icon: <Sparkles className="w-4 h-4" />, onSelect: handleTriggerSpontaneous },
+            { key: 'skills', label: 'What I have learned', hint: `${identity.skills.length} skill${identity.skills.length === 1 ? '' : 's'}`, icon: <Brain className="w-4 h-4" />, onSelect: () => setIsSkillsDrawerOpen(true) },
+            { key: 'tasks', label: 'Background tasks', hint: activeTasks.length ? `${activeTasks.length} running` : 'Nothing running', icon: <ListChecks className="w-4 h-4" />, badge: activeTasks.length, onSelect: () => setIsTasksModalOpen(true) },
+            { key: 'profile', label: `About ${identity.name}`, hint: 'Personality and voice settings', icon: <UserRound className="w-4 h-4" />, onSelect: () => setIsIdentityCardOpen(true) },
+            { key: 'whatsnew', label: "What's new", hint: 'Latest updates', icon: <Gift className="w-4 h-4" />, onSelect: () => setWhatsNew(RELEASES.slice(0, 3)) },
+          ]}
           onStop={() => {
             stopLocalReply();
             speechService.stop();
