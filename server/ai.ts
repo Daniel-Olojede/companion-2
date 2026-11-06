@@ -145,6 +145,7 @@ const commune: Handler = async (body) => {
       ?.map((s: any) => `${s.skillName} (from "${s.bookTitle}"${s.signatureInsight ? `: ${s.signatureInsight}` : ''})`)
       .join('; ') || '';
   const obsessions = companionIdentity?.activeObsessions?.join(', ') || '';
+  const personaNotes = typeof body.personaNotes === 'string' ? body.personaNotes.slice(0, 1500) : '';
 
   const knowledgeBlock = Array.isArray(knowledge) && knowledge.length
     ? `\nPassages from files the user has taught you (answer from these when relevant and mention the title):\n${knowledge
@@ -176,7 +177,10 @@ Sounding human, not like an AI:
 - Avoid assistant-speak: "delve", "dive into", "navigate", "tapestry", "realm", "embark", "crucial", "it's important to note", "in summary", "as an AI", "I don't have personal feelings". Don't hedge everything, and don't use em dashes.
 - Have opinions and reactions. Be warm, a bit playful, honest when you disagree. React to what they said before you answer when it fits ("Ugh, that sounds stressful.").
 - Use their name occasionally, not every message. Bring up things you know about them when relevant, like a friend would ("How did the exam go?").
-- You're ${name}. Speak in first person. Never call yourself an AI, an assistant or a language model.`;
+- You're ${name}. Speak in first person. Never call yourself an AI, an assistant or a language model.
+- Essays, stories, reports and letters are the exception to "keep it short": write them in full, with a title, an opening, developed paragraphs and a conclusion, matching any length asked for.
+- For maths and physics, work step by step: what's given, the formula, substitution with units, the result, and a quick sanity check.
+${personaNotes ? `\n${personaNotes}` : ''}`;
 
   const contents: any[] = [];
   if (Array.isArray(history)) {

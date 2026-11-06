@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { CurrentInteraction, CompanionIdentity } from '../types';
-import { ArrowUp, Mic, MicOff, Plus, Square } from 'lucide-react';
+import { ArrowUp, Mic, MicOff, Plus, ScanLine, Square } from 'lucide-react';
 
 interface InteractionStreamProps {
   currentInteraction: CurrentInteraction | null;
@@ -9,6 +9,7 @@ interface InteractionStreamProps {
   onSendMessage: (text: string) => void;
   onAttach?: () => void;
   onStop?: () => void;
+  onScan?: () => void;
 }
 
 export const InteractionStream: React.FC<InteractionStreamProps> = ({
@@ -18,6 +19,7 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
   onSendMessage,
   onAttach,
   onStop,
+  onScan,
 }) => {
   const [inputText, setInputText] = useState('');
   const [isListening, setIsListening] = useState(false);
@@ -133,6 +135,16 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
               >
                 <p className="whitespace-pre-wrap font-light break-words">{currentInteraction.companionResponse}</p>
               </div>
+              {currentInteraction.action && (
+                <button
+                  type="button"
+                  onClick={currentInteraction.action.run}
+                  className="self-start mt-1 px-3 py-1.5 rounded-xl text-sm font-semibold text-slate-950"
+                  style={{ backgroundColor: primaryColor }}
+                >
+                  {currentInteraction.action.label}
+                </button>
+              )}
             </div>
           </div>
         ) : isProcessing ? (
@@ -160,6 +172,17 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
             className="p-1.5 mr-1 rounded-lg text-slate-400 hover:text-white shrink-0"
           >
             <Plus className="w-4 h-4" />
+          </button>
+        )}
+        {onScan && (
+          <button
+            type="button"
+            onClick={onScan}
+            aria-label="Scan with the camera"
+            title="Scan: translate, read or identify anything"
+            className="p-1.5 mr-1 rounded-lg text-slate-400 hover:text-white shrink-0"
+          >
+            <ScanLine className="w-4 h-4" />
           </button>
         )}
         <input

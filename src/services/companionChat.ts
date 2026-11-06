@@ -1,6 +1,7 @@
 import { CompanionIdentity } from '../types';
 import { capabilitiesSummary } from './capabilities';
 import { userProfileSummary } from './userProfile';
+import { personaPromptLines } from './genesis';
 
 export interface ChatTurn {
   role: 'user' | 'companion';
@@ -32,6 +33,7 @@ export async function fetchCompanionReply(
         knowledge,
         capabilities: capabilitiesSummary(identity.name),
         aboutUser: userProfileSummary(),
+        personaNotes: personaPromptLines(identity),
         companionIdentity: {
           name: identity.name,
           archetype: identity.archetype,

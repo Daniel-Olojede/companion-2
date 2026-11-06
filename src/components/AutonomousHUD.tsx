@@ -185,6 +185,17 @@ export const AutonomousHUD: React.FC<AutonomousHUDProps> = ({
                 <span className="text-slate-500 block text-[10px] uppercase">Archetype</span>
                 <span className="text-cyan-300">{identity.archetype}</span>
               </div>
+              {identity.persona && (
+                <div>
+                  <span className="text-slate-500 block text-[10px] uppercase">Version</span>
+                  <span className="text-slate-300">{identity.persona.code}</span>
+                  <ul className="mt-1.5 space-y-1 text-slate-400 font-sans">
+                    {identity.persona.quirks.map((q) => (
+                      <li key={q}>• {q}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               {/* Natural Voice Selector & Test Audition */}
               <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800/90 space-y-2">

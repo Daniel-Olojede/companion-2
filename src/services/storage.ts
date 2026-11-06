@@ -1,5 +1,5 @@
 import { CompanionIdentity, AutonomousEvent } from '../types';
-import { generateAutonomousIdentity } from './genesis';
+import { generateAutonomousIdentity, upgradeLegacyIdentity, PERSONA_VERSION } from './genesis';
 
 const STORAGE_KEY_IDENTITY = 'autonomous_companion_identity_v1';
 const STORAGE_KEY_EVENTS = 'autonomous_companion_lifecycle_events_v1';
@@ -18,6 +18,13 @@ export function loadCompanionIdentity(): CompanionIdentity {
         }
         if (typeof parsed.curiosityTension !== 'number') {
           parsed.curiosityTension = 30;
+        }
+        // Companions from the old generator shared a handful of names and
+        // personalities: give them their own unique ones, keeping what they learned.
+        if (!parsed.persona || parsed.persona.version < PERSONA_VERSION) {
+          const upgraded = upgradeLegacyIdentity(parsed as CompanionIdentity);
+          saveCompanionIdentity(upgraded);
+          return upgraded;
         }
         return parsed as CompanionIdentity;
       }

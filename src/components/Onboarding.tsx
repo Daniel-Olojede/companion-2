@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CompanionIdentity } from '../types';
 import { BrainState } from '../services/localBrain';
 import { updateUserProfile, UserProfile } from '../services/userProfile';
@@ -12,7 +12,9 @@ interface OnboardingProps {
 const CORE_FUNCTIONS: { title: string; text: string }[] = [
   { title: 'Talk and think offline', text: 'I have a small brain that lives on your phone, so I can chat, explain and reason with no data.' },
   { title: 'Learn from your files', text: 'Give me PDFs, documents, notes, videos, audio or photos and I will remember them and answer questions about them.' },
-  { title: 'Help you study', text: 'Summaries, step-by-step maths, study guides, quizzes, translations and language phrases.' },
+  { title: 'Scan anything', text: 'Point the camera at a sign, menu, plant, gadget or homework question and I will translate it, read it, tell you what it is or solve it. Works offline.' },
+  { title: 'Think hard', text: 'Step-by-step maths and physics, essays, stories, letters, summaries, study guides, quizzes and translations.' },
+  { title: 'Use your phone for you', text: 'Call or text someone, open apps, get directions, switch on the flashlight, set alarms and reminders. Just ask.' },
   { title: 'Be your assistant', text: 'Reminders, timers, to-do list, notes, a private journal, calculator and unit conversions.' },
   { title: 'Remember you', text: 'I pick up the things you tell me as we chat, like your name, plans and the people in your life, so you never have to repeat yourself. Everything stays on this device.' },
   { title: 'Speak and listen', text: 'I read replies aloud, and you can talk to me with the mic.' },
@@ -48,6 +50,27 @@ export const Onboarding: React.FC<OnboardingProps> = ({ identity, brain, onDone 
   const [goals, setGoals] = useState('');
   const [replyStyle, setReplyStyle] = useState<UserProfile['replyStyle']>('balanced');
   const color = identity.preferences.themeAuraHex || '#38bdf8';
+  const doneRef = useRef(false);
+  const profileRef = useRef<UserProfile | null>(null);
+
+  // The brain downloads quietly from the moment the app opens. After the form,
+  // hold on "Booting up" until it is ready so the very first reply is a real one.
+  useEffect(() => {
+    if (step !== 'booting' || doneRef.current) return;
+    const settled = brain.status === 'ready' || brain.status === 'error' || (!navigator.onLine && brain.status !== 'loading');
+    const finish = () => {
+      if (doneRef.current || !profileRef.current) return;
+      doneRef.current = true;
+      onDone(profileRef.current);
+    };
+    if (settled) {
+      const t = setTimeout(finish, 1200);
+      return () => clearTimeout(t);
+    }
+    // Never keep someone waiting forever on a very slow connection.
+    const cap = setTimeout(finish, 120000);
+    return () => clearTimeout(cap);
+  }, [step, brain.status, onDone]);
 
   const finish = () => {
     const profile = updateUserProfile({
@@ -58,8 +81,8 @@ export const Onboarding: React.FC<OnboardingProps> = ({ identity, brain, onDone 
       replyStyle,
       onboardedAt: Date.now(),
     });
+    profileRef.current = profile;
     setStep('booting');
-    setTimeout(() => onDone(profile), 1400);
   };
 
   const primaryBtn = 'w-full py-3 rounded-xl font-semibold text-slate-950 active:scale-[0.98] transition';
@@ -78,7 +101,8 @@ export const Onboarding: React.FC<OnboardingProps> = ({ identity, brain, onDone 
           <div className="flex-1 flex flex-col gap-4">
             <h1 className="text-2xl font-bold leading-tight">Hi, I'm {identity.name}.</h1>
             <p className="text-slate-300 leading-relaxed">
-              I'm a personal companion that lives entirely on your phone. I chose my own personality: I'm a{' '}
+              I'm a personal companion that lives entirely on your phone. I chose my own name and personality, and no one else
+              has one quite like me. I'm a{/^[aeiou]/i.test(identity.archetype) ? 'n' : ''}{' '}
               <span style={{ color }}>{identity.archetype}</span>
               {identity.toneDescription ? `, ${identity.toneDescription.charAt(0).toLowerCase()}${identity.toneDescription.slice(1)}` : ''}.
             </p>
@@ -175,12 +199,10 @@ export const Onboarding: React.FC<OnboardingProps> = ({ identity, brain, onDone 
           <div className="flex-1 flex flex-col items-center justify-center gap-4 text-center">
             <span className="w-4 h-4 rounded-full animate-pulse" style={{ backgroundColor: color, boxShadow: `0 0 24px ${color}` }} />
             <p className="text-lg font-semibold">{name.trim() ? `Booting up for you, ${name.trim()}…` : 'Booting up…'}</p>
+            {identity.persona?.code && <p className="text-[11px] font-mono text-slate-600">version {identity.persona.code}</p>}
           </div>
         )}
 
-        <div className="mt-6 text-center text-[11px] font-mono text-slate-500" aria-live="polite">
-          {brainProgressLabel(brain)}
-        </div>
       </div>
     </div>
   );

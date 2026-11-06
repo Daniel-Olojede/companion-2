@@ -12,6 +12,7 @@ import { capabilitiesSummary, OFFLINE_CAPABILITIES } from './capabilities';
 import { BRAIN_MODELS, BrainModelSpec, chooseBrainModel, downgradeBrainModel, isLowEndDevice } from './deviceProfile';
 import { requestPersistentStorage } from './knowledgeStore';
 import { userProfileSummary } from './userProfile';
+import { personaPromptLines } from './genesis';
 
 const READY_FLAG = 'companion_brain_ready';
 const LOADING_FLAG = 'companion_brain_loading_since';
@@ -228,13 +229,15 @@ async function removeUnusedBrainFiles() {
  */
 let prefetched = false;
 function prefetchOtherModels() {
-  if (prefetched || isLowEndDevice() || !navigator.onLine) return;
+  if (prefetched || !navigator.onLine) return;
   prefetched = true;
   import('./mediaExtraction')
     .then(async (m) => {
+      // The scanner's vision model is streamed to storage only (never loaded
+      // into memory here), so this is safe on every phone, even next to the brain.
+      await m.downloadVisionModel().catch(() => {});
+      if (isLowEndDevice()) return;
       await m.prepareSpeechModel().catch(() => {});
-      m.unloadMediaModels();
-      await m.prepareVisionModel().catch(() => {});
       m.unloadMediaModels();
     })
     .catch(() => {});
@@ -316,7 +319,7 @@ function buildSystemPrompt(identity: CompanionIdentity, knowledge: LocalContextP
     // Small models follow short, simple instructions best.
     return `You are ${identity.name}, the user's friend who lives on their phone. You work offline. Talk casually like a real person, with contractions. No "Great question", no "I hope this helps", never say you're an AI.
 ${about ? `About the user: ${about}\n` : ''}Things you can do: ${OFFLINE_CAPABILITIES.slice(0, 4).map((c) => c.split(':')[0].split('(')[0].trim()).join('; ')}.
-Answer the user's question directly and briefly in plain sentences. If you are not sure, say so. Do not make things up.${
+${identity.persona?.quirks?.[0] ? `Your habit: ${identity.persona.quirks[0]}\n` : ''}Answer the user's question directly in plain sentences. For maths or physics, write the formula, put in the numbers, work it out step by step and give the final answer with units. For essays, write a title, an introduction, a few paragraphs and a conclusion. If you are not sure, say so. Do not make things up.${
       passages ? `\n\nUse these notes from the user's files if relevant:\n${passages}` : ''
     }`;
   }
@@ -339,10 +342,13 @@ Rules:
 - Be honest. If you do not know something, say so. Never invent facts about the user's files.
 - When passages from your library are given below and they are relevant, base your answer on them and mention the title.
 - For maths, logic, reasoning or multi-step problems, work through it step by step, check your working, then state the final answer clearly.
+- For physics and other science problems: list what is given, choose the right formula, substitute with units, calculate, then sanity-check the size of the answer.
+- When asked for an essay, story, letter or report: give it a title, a strong opening, well-developed paragraphs with examples, and a conclusion. Match any word count asked for. Paragraphs are fine here; it doesn't need to be short.
 - You can also translate, explain concepts, write study notes, quiz the user and teach language phrases yourself.
 - Keep casual replies short (1-4 sentences); give fuller answers for real questions. Plain text, natural to read aloud, no markdown or emojis.
 - Sound like a real friend, not an AI: use contractions and everyday words, react to what they said, have opinions. Never open with "Great question", "Certainly" or "Absolutely" and never end with "I hope this helps" or "Let me know if you have other questions". Never call yourself an AI or assistant.
 - Use what you know about the user naturally when it's relevant, without listing it back. Use their name now and then. Speak in first person as ${identity.name}.
+${personaPromptLines(identity)}
 ${passages ? `\nRelevant passages from your library:\n${passages}` : ''}`;
 }
 
@@ -355,7 +361,9 @@ export async function generateLocalReply(
   onToken?: (partial: string) => void
 ): Promise<string> {
   if (!isBrainReady()) {
-    if (state.status === 'sleeping' || state.status === 'loading') await prepareBrain();
+    // Still downloading or waking up quietly: wait for it rather than failing.
+    if (readyPromise) await readyPromise;
+    else if (state.status === 'sleeping' || state.status === 'loading') await prepareBrain();
     else throw new Error('Brain not ready');
   }
   const compact = model.tier === 'lite';
@@ -384,8 +392,15 @@ export async function generateLocalReply(
         }
       },
     });
-    getWorker().postMessage({ type: 'generate', id, messages, maxNewTokens: compact ? 256 : 640 });
+    const long = isLongFormRequest(userInput);
+    const maxNewTokens = long ? (compact ? 640 : 1400) : compact ? 256 : 640;
+    getWorker().postMessage({ type: 'generate', id, messages, maxNewTokens });
   });
+}
+
+/** Essays, derivations and multi-step problems get a much bigger answer budget. */
+export function isLongFormRequest(text: string): boolean {
+  return /\b(essay|story|letter|report|article|speech|poem|composition|explain in detail|derive|derivation|prove|proof|step[- ]by[- ]step|solve|calculate|physics|chemistry|\d{3,4}\s*words?)\b/i.test(text);
 }
 
 export function stopLocalReply(): void {

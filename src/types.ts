@@ -2,13 +2,25 @@
  * Core types for the Autonomous Offline Companion AI
  */
 
-export type PersonalityArchetype =
-  | 'Existential Hermit'
-  | 'Poetic Cynic'
-  | 'Enigmatic Polymath'
-  | 'Mercurial Dreamer'
-  | 'Stoic Architect'
-  | 'Raw Truthseeker';
+/** Each companion composes its own personality, e.g. "Wry Cartographer". */
+export type PersonalityArchetype = string;
+
+/** The small habits that make one companion behave differently from another. */
+export interface CompanionPersona {
+  version: number;
+  /** Unique version code for this individual companion. */
+  code: string;
+  quirks: string[];
+  thinkingWord: string;
+  greeting: string;
+  laugh: string;
+  signatureWord: string;
+  answerStyle: 'bottom-line-first' | 'step-by-step' | 'story-first' | 'question-back' | 'balanced';
+  interests: string[];
+  /** Multiplier on how often the face blinks. */
+  blinkRate: number;
+  essayFlair: string;
+}
 
 export type CompanionMood =
   | 'Contemplative'
@@ -97,6 +109,7 @@ export interface CompanionIdentity {
   name: string;
   archetype: PersonalityArchetype;
   toneDescription: string;
+  persona?: CompanionPersona;
   preferences: CompanionPreferences;
   parameters: CompanionParameters;
   skills: BookSkill[];
@@ -117,6 +130,8 @@ export interface CurrentInteraction {
   statusText?: string;
   lifecycleNotice?: string;
   activeSkillInvoked?: string;
+  /** A button shown under the reply (e.g. "Call Mum"), for actions that need a tap. */
+  action?: { label: string; run: () => void };
 }
 
 export interface AutonomousEvent {

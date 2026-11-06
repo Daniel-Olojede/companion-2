@@ -555,7 +555,56 @@ function listTool(input: string): ToolReply | null {
 
 // ---------------------------------------------------------------- entry point
 
+// ---------------------------------------------------------------- equations
+
+/**
+ * Exact offline solver for linear and quadratic equations in one variable,
+ * e.g. "solve 2x^2 + 3x - 5 = 0" or "solve 3(x - 2) = 12". Shows the working.
+ */
+function equationTool(input: string): ToolReply | null {
+  const m = input.match(/^\s*(?:please\s+)?(?:solve|find x(?: in| if)?|what is x(?: in| if)?)[:\s]+(?:for x[:\s]+)?(.+?=.+?)\s*[?.!]*\s*$/i);
+  if (!m) return null;
+  const eq = m[1].replace(/×/g, '*').replace(/÷/g, '/').replace(/²/g, '^2').replace(/\s+/g, '');
+  const vars = eq.match(/[a-z]/gi);
+  if (!vars || new Set(vars.map((v) => v.toLowerCase())).size !== 1 || /sqrt/i.test(eq)) return null;
+  const v = vars[0].toLowerCase();
+  const [lhs, rhs] = eq.split('=');
+  if (!lhs || !rhs || eq.split('=').length !== 2) return null;
+  const sub = (side: string, x: number) =>
+    evaluate(side.replace(/(\d|\))(?=[a-z(])/gi, '$1*').replace(new RegExp(v, 'gi'), `(${x})`).replace(/\)\(/g, ')*('));
+  const f = (x: number) => {
+    const a = sub(lhs, x);
+    const b = sub(rhs, x);
+    return a === null || b === null ? null : a - b;
+  };
+  const f0 = f(0), f1 = f(1), fm = f(-1), f2 = f(2), f3 = f(-3);
+  if ([f0, f1, fm, f2, f3].some((n) => n === null)) return null;
+  const c = f0!;
+  const a = (f1! + fm!) / 2 - c;
+  const b = (f1! - fm!) / 2;
+  const fit = (x: number) => a * x * x + b * x + c;
+  if (Math.abs(fit(2) - f2!) > 1e-6 || Math.abs(fit(-3) - f3!) > 1e-6) return null; // not linear/quadratic
+  const r = (n: number) => fmtNum(n);
+  const lines = [`Rearranged so everything is on one side: ${Math.abs(a) > 1e-12 ? `${r(a)}${v}² ` : ''}${b >= 0 ? '+ ' : '- '}${r(Math.abs(b))}${v} ${c >= 0 ? '+ ' : '- '}${r(Math.abs(c))} = 0`.replace(': + ', ': ').replace(': - ', ': -')];
+  if (Math.abs(a) < 1e-12) {
+    if (Math.abs(b) < 1e-12) return { response: c === 0 ? 'Every value works: both sides are always equal.' : 'There is no solution: the two sides can never be equal.', skill: 'Equation solver' };
+    lines.push(`It's linear, so ${v} = ${r(-c)} ÷ ${r(b)}.`, `${v} = ${r(-c / b)}`);
+    return { response: lines.join('\n'), spoken: `${v} equals ${r(-c / b)}.`, skill: 'Equation solver' };
+  }
+  const d = b * b - 4 * a * c;
+  lines.push(`It's quadratic: a = ${r(a)}, b = ${r(b)}, c = ${r(c)}.`, `Discriminant b² − 4ac = ${r(d)}.`);
+  if (d < -1e-12) {
+    const re = -b / (2 * a), im = Math.sqrt(-d) / (2 * Math.abs(a));
+    lines.push(`It's negative, so there are no real solutions. Complex: ${v} = ${r(re)} ± ${r(im)}i`);
+    return { response: lines.join('\n'), spoken: `No real solutions. The complex ones are ${r(re)} plus or minus ${r(im)} i.`, skill: 'Equation solver' };
+  }
+  const s1 = (-b + Math.sqrt(Math.max(0, d))) / (2 * a), s2 = (-b - Math.sqrt(Math.max(0, d))) / (2 * a);
+  lines.push(`Using ${v} = (−b ± √(b² − 4ac)) ÷ 2a:`);
+  lines.push(Math.abs(d) < 1e-12 ? `${v} = ${r(s1)} (a repeated root)` : `${v} = ${r(s1)} or ${v} = ${r(s2)}`);
+  return { response: lines.join('\n'), spoken: Math.abs(d) < 1e-12 ? `${v} equals ${r(s1)}.` : `${v} equals ${r(s1)} or ${r(s2)}.`, skill: 'Equation solver' };
+}
+
 /** Tries every offline tool; returns null if none applies. */
 export function runOfflineTool(input: string): ToolReply | null {
-  return timeTool(input) || reminderTool(input) || listTool(input) || conversionTool(input) || calculatorTool(input);
+  return timeTool(input) || reminderTool(input) || listTool(input) || conversionTool(input) || equationTool(input) || calculatorTool(input);
 }
