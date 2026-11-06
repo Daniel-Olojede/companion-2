@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { CurrentInteraction, CompanionIdentity } from '../types';
-import { ArrowUp, Mic, MicOff, Plus, Square, X } from 'lucide-react';
+import { ArrowUp, Mic, MicOff, Plus, Square } from 'lucide-react';
 
 export interface PlusMenuItem {
   key: string;
@@ -127,13 +127,14 @@ const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
       {/* Living Dialogue Manifestation */}
       <div className="min-h-[90px] flex flex-col justify-end">
         {currentInteraction?.lifecycleNotice && (
-          <div className="mb-2 px-3 py-1 rounded-full bg-slate-900/40 border border-slate-800 text-[10px] font-mono text-slate-400 text-center tracking-wider transition-opacity">
+          <div key={currentInteraction.lifecycleNotice}
+            className="fade-in mb-2 px-3 py-1 rounded-full bg-slate-900/40 border border-slate-800 text-[10px] font-mono text-slate-400 text-center tracking-wider">
             ✦ {currentInteraction.lifecycleNotice}
           </div>
         )}
 
         {currentInteraction?.userUtterance && (
-          <div className="flex justify-end mb-2 transition-all duration-300">
+          <div key={`u-${currentInteraction.userUtterance}`} className="flex justify-end mb-2 bubble-in bubble-in-right">
             <div className="max-w-[85%] sm:max-w-[75%] px-3.5 py-2 rounded-2xl bg-slate-900/85 border border-slate-800/60 text-slate-300 text-xs sm:text-sm">
               {currentInteraction.userUtterance}
             </div>
@@ -141,7 +142,7 @@ const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
         )}
 
         {currentInteraction?.companionResponse ? (
-          <div className="flex justify-start transition-all duration-300">
+          <div key={`r-${currentInteraction.userUtterance ?? ''}`} className="flex justify-start bubble-in bubble-in-left">
             <div
               className="max-w-[92%] sm:max-w-[85%] px-4 py-3 rounded-2xl bg-slate-950/90 border text-slate-100 text-sm sm:text-base leading-relaxed shadow-lg flex flex-col gap-1.5"
               style={{
@@ -168,11 +169,11 @@ const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
             </div>
           </div>
         ) : isProcessing ? (
-          <div className="flex justify-start">
-            <div className="px-4 py-2 rounded-full bg-slate-950/85 border border-slate-800/80 flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse delay-150" />
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse delay-300" />
+          <div className="flex justify-start bubble-in bubble-in-left">
+            <div className="px-4 py-2.5 rounded-full bg-slate-950/85 border border-slate-800/80 flex items-center gap-1.5" aria-label="Thinking">
+              <span className="dot-wave w-1.5 h-1.5 rounded-full bg-cyan-400" />
+              <span className="dot-wave w-1.5 h-1.5 rounded-full bg-cyan-400" style={{ animationDelay: '150ms' }} />
+              <span className="dot-wave w-1.5 h-1.5 rounded-full bg-cyan-400" style={{ animationDelay: '300ms' }} />
             </div>
           </div>
         ) : null}
@@ -181,7 +182,7 @@ const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
       {/* Clean Futuristic Floating Capsule Bar */}
       <form
         onSubmit={handleSubmit}
-        className="relative flex items-center rounded-2xl bg-slate-950/90 border border-slate-800/70 focus-within:border-cyan-500/50 px-3 py-1.5 transition shadow-lg shadow-black/40"
+        className="capsule relative flex items-center rounded-2xl bg-slate-950/90 border border-slate-800/70 focus-within:border-cyan-500/50 focus-within:shadow-[0_0_24px_-6px_rgba(34,211,238,0.35)] px-3 py-1.5 shadow-lg shadow-black/40"
       >
         {menuItems.length > 0 && (
           <div ref={menuRef} className="relative shrink-0 mr-1">
@@ -191,9 +192,12 @@ const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
               aria-label={menuOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={menuOpen}
               aria-haspopup="menu"
-              className={`relative p-1.5 rounded-lg transition ${menuOpen ? 'text-white bg-slate-800/80' : 'text-slate-400 hover:text-white'}`}
+              className={`relative p-1.5 rounded-lg transition-colors duration-300 active:scale-90 ${menuOpen ? 'text-white bg-slate-800/80' : 'text-slate-400 hover:text-white'}`}
             >
-              {menuOpen ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              <Plus
+                className="w-4 h-4 transition-transform duration-300"
+                style={{ transform: `rotate(${menuOpen ? 135 : 0}deg)`, transitionTimingFunction: 'cubic-bezier(.34,1.4,.64,1)' }}
+              />
               {!menuOpen && badgeTotal > 0 && (
                 <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-cyan-400 text-slate-950 text-[9px] font-bold leading-[14px] text-center">
                   {badgeTotal}
@@ -203,9 +207,9 @@ const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
             {menuOpen && (
               <div
                 role="menu"
-                className="absolute bottom-full left-0 mb-3 w-[min(19rem,calc(100vw-2rem))] max-h-[60vh] overflow-y-auto rounded-2xl bg-slate-950/[0.97] border border-slate-800 shadow-2xl shadow-black/60 p-1.5 z-40"
+                className="menu-pop absolute bottom-full left-0 mb-3 w-[min(19rem,calc(100vw-2rem))] max-h-[60vh] overflow-y-auto rounded-2xl bg-slate-950/[0.97] border border-slate-800 shadow-2xl shadow-black/60 p-1.5 z-40"
               >
-                {menuItems.map((item) => (
+                {menuItems.map((item, i) => (
                   <button
                     key={item.key}
                     type="button"
@@ -214,7 +218,8 @@ const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
                       setMenuOpen(false);
                       item.onSelect();
                     }}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left hover:bg-slate-900 active:bg-slate-800 transition"
+                    className="menu-item-in w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left hover:bg-slate-900 active:bg-slate-800 active:scale-[0.98] transition duration-200"
+                    style={{ animationDelay: `${Math.min(i, 10) * 22}ms` }}
                   >
                     <span className={`w-8 h-8 shrink-0 rounded-lg flex items-center justify-center ${item.active ? 'bg-cyan-500/20 text-cyan-300' : 'bg-slate-900 text-slate-300'}`}>
                       {item.icon}
@@ -250,7 +255,7 @@ const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
               title={isListening ? 'Stop listening' : 'Voice input'}
               className={`p-1.5 rounded-lg text-xs transition ${
                 isListening
-                  ? 'text-red-400 bg-red-950/60 animate-pulse'
+                  ? 'text-red-400 bg-red-950/60 listen-ring'
                   : 'text-slate-500 hover:text-slate-300'
               }`}
             >
@@ -263,7 +268,7 @@ const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
             type="button"
             onClick={onStop}
             aria-label="Stop"
-            className="w-7 h-7 rounded-xl flex items-center justify-center bg-slate-700 text-white"
+            className="w-7 h-7 rounded-xl flex items-center justify-center bg-slate-700 text-white transition active:scale-90 fade-in"
           >
             <Square className="w-3.5 h-3.5" />
           </button>
@@ -272,7 +277,7 @@ const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
             type="submit"
             disabled={!inputText.trim() || isProcessing}
             aria-label="Send"
-            className="w-7 h-7 rounded-xl flex items-center justify-center transition disabled:opacity-20 text-white hover:scale-105 active:scale-95"
+            className="w-7 h-7 rounded-xl flex items-center justify-center transition duration-300 disabled:opacity-20 disabled:scale-90 text-white hover:scale-105 active:scale-90"
             style={{
               backgroundColor: primaryColor,
             }}

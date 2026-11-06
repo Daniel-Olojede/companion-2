@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CompanionIdentity, CompanionMood, FacialExpression } from '../types';
-import { isLowEndDevice } from '../services/deviceProfile';
 import { useMouthLevel } from '../services/mouthLevel';
 
 interface CompanionFaceProps {
@@ -19,106 +18,120 @@ const CompanionFaceInner: React.FC<CompanionFaceProps> = ({
   isIngestingBook = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const leftIrisRef = useRef<SVGGElement>(null);
+  const rightIrisRef = useRef<SVGGElement>(null);
   const mouthOpenness = useMouthLevel();
-  const [gaze, setGaze] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isBlinking, setIsBlinking] = useState<boolean>(false);
-  const [microSaccade, setMicroSaccade] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isHovered, setIsHovered] = useState<boolean>(false);
 
-  // Smooth gaze tracking + ambient breathing in ONE throttled loop.
-  // Re-rendering the face every animation frame froze low-end phones, so this
-  // runs at ~24 fps (~12 fps on low-memory devices) and skips idle frames.
+  // Gaze tracking + micro-saccades. Runs every animation frame for buttery
+  // motion, but writes transforms straight to the SVG elements instead of
+  // React state, so the face never re-renders and typing stays smooth.
   useEffect(() => {
     let targetX = 0;
     let targetY = 0;
     let currentX = 0;
     let currentY = 0;
-    let lastX = 0;
-    let lastY = 0;
-    let last = 0;
-    let animFrame: number;
-    const frameMs = isLowEndDevice() ? 80 : 42;
+    let sacTX = 0;
+    let sacTY = 0;
+    let sacX = 0;
+    let sacY = 0;
+    let lastX = NaN;
+    let lastY = NaN;
+    let last = performance.now();
+    let animFrame = 0;
+    let saccadeTimer = 0;
+    const reduceMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-    const handleMouseMove = (e: MouseEvent) => {
+    const setTarget = (clientX: number, clientY: number) => {
       const { innerWidth, innerHeight } = window;
-      targetX = (e.clientX / innerWidth - 0.5) * 2;
-      targetY = (e.clientY / innerHeight - 0.5) * 2;
+      targetX = (clientX / innerWidth - 0.5) * 2;
+      targetY = (clientY / innerHeight - 0.5) * 2;
+    };
+    const handleMouseMove = (e: MouseEvent) => setTarget(e.clientX, e.clientY);
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length > 0) setTarget(e.touches[0].clientX, e.touches[0].clientY);
     };
 
-    const handleTouchMove = (e: TouchEvent) => {
-      if (e.touches.length > 0) {
-        const { innerWidth, innerHeight } = window;
-        targetX = (e.touches[0].clientX / innerWidth - 0.5) * 2;
-        targetY = (e.touches[0].clientY / innerHeight - 0.5) * 2;
-      }
+    const scheduleSaccade = () => {
+      saccadeTimer = window.setTimeout(() => {
+        if (!reduceMotion) {
+          sacTX = (Math.random() - 0.5) * 1.6;
+          sacTY = (Math.random() - 0.5) * 1.2;
+        }
+        scheduleSaccade();
+      }, Math.random() * 1800 + 1200);
     };
 
     const loop = (now: number) => {
       animFrame = requestAnimationFrame(loop);
-      if (now - last < frameMs) return;
+      if (document.hidden) return;
       const dt = Math.min(4, (now - last) / 16.7);
       last = now;
-      currentX += (targetX - currentX) * Math.min(1, 0.08 * dt);
-      currentY += (targetY - currentY) * Math.min(1, 0.08 * dt);
-      if (Math.abs(currentX - lastX) > 0.004 || Math.abs(currentY - lastY) > 0.004) {
-        lastX = currentX;
-        lastY = currentY;
-        setGaze({ x: currentX, y: currentY });
+      // Frame-rate independent easing so it feels the same on 60/90/120 Hz.
+      const k = 1 - Math.pow(1 - 0.075, dt);
+      const ks = 1 - Math.pow(1 - 0.35, dt);
+      currentX += (targetX - currentX) * k;
+      currentY += (targetY - currentY) * k;
+      sacX += (sacTX - sacX) * ks;
+      sacY += (sacTY - sacY) * ks;
+      const ex = currentX * 12 + sacX;
+      const ey = currentY * 9 + sacY;
+      if (Math.abs(ex - lastX) < 0.01 && Math.abs(ey - lastY) < 0.01) return;
+      lastX = ex;
+      lastY = ey;
+      const eye = `translate(${ex.toFixed(2)}px, ${ey.toFixed(2)}px)`;
+      if (leftIrisRef.current) leftIrisRef.current.style.transform = eye;
+      if (rightIrisRef.current) rightIrisRef.current.style.transform = eye;
+      if (svgRef.current) {
+        svgRef.current.style.transform = `translate3d(${(currentX * 5).toFixed(2)}px, ${(currentY * 5).toFixed(2)}px, 0)`;
       }
     };
 
-    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mousemove', handleMouseMove, { passive: true });
     window.addEventListener('touchmove', handleTouchMove, { passive: true });
     animFrame = requestAnimationFrame(loop);
+    scheduleSaccade();
 
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('touchmove', handleTouchMove);
       cancelAnimationFrame(animFrame);
+      clearTimeout(saccadeTimer);
     };
   }, []);
 
-  // Organic blinks
+  // Organic blinks (occasionally a quick double blink)
   useEffect(() => {
     let timeoutId: number;
-    const scheduleBlink = () => {
-      const nextBlink = Math.random() * 4500 + 2600;
+    const blink = (then: () => void) => {
+      setIsBlinking(true);
       timeoutId = window.setTimeout(() => {
-        setIsBlinking(true);
-        setTimeout(() => {
-          setIsBlinking(false);
-          scheduleBlink();
-        }, 140);
-      }, nextBlink);
+        setIsBlinking(false);
+        then();
+      }, 130);
+    };
+    const scheduleBlink = () => {
+      timeoutId = window.setTimeout(() => {
+        if (Math.random() < 0.18) {
+          blink(() => {
+            timeoutId = window.setTimeout(() => blink(scheduleBlink), 160);
+          });
+        } else {
+          blink(scheduleBlink);
+        }
+      }, Math.random() * 4500 + 2600);
     };
 
     scheduleBlink();
     return () => clearTimeout(timeoutId);
   }, []);
 
-  // Subtle living micro-saccades (natural involuntary optical adjustments)
-  useEffect(() => {
-    let interval: number;
-    const triggerSaccade = () => {
-      const nextMs = Math.random() * 1800 + 1200;
-      interval = window.setTimeout(() => {
-        const sx = (Math.random() - 0.5) * 1.6;
-        const sy = (Math.random() - 0.5) * 1.2;
-        setMicroSaccade({ x: sx, y: sy });
-        triggerSaccade();
-      }, nextMs);
-    };
-
-    triggerSaccade();
-    return () => clearTimeout(interval);
-  }, []);
-
   const primaryColor = identity.preferences.themeAuraHex || '#38bdf8';
   const secondaryColor = identity.preferences.secondaryAuraHex || '#818cf8';
-
-  // Eye gaze offsets with micro-saccades
-  const eyeShiftX = gaze.x * 12 + microSaccade.x;
-  const eyeShiftY = gaze.y * 9 + microSaccade.y;
 
   // Expression-based subtle micro-geometry
   let pupilDilation = 1.0;
@@ -213,6 +226,47 @@ const CompanionFaceInner: React.FC<CompanionFaceProps> = ({
   const baseMouthY = 275;
   const mouthCurveY = baseMouthY + mouthSmile * 10 + (isSpeaking ? mouthOpenness * 16 : 0);
   const mouthHeight = isSpeaking ? Math.max(6, mouthOpenness * 26) : 2.2;
+  const mouthRx = 28 + mouthOpenness * 10;
+  const idleMouthD = `M 215,${baseMouthY} Q 250,${baseMouthY + mouthSmile * 10} 285,${baseMouthY}`;
+  const eyeRy = Math.max(3, 26 * (1 - eyeSquint));
+  const irisR = 16 * pupilDilation;
+  const pupilR = 7 * pupilDilation;
+  // Brow tilt expressed as a rotation so expression changes glide instead of snapping.
+  const browLeftDeg = (Math.atan2(browAngleLeft, 60) * 180) / Math.PI;
+  const browRightDeg = (-Math.atan2(browAngleRight, 60) * 180) / Math.PI;
+
+  // SVG geometry as CSS properties lets modern browsers ease between values;
+  // older ones simply fall back to the plain attributes.
+  const geo = (v: Record<string, string | number>) => v as React.CSSProperties;
+  const fillBox: React.CSSProperties = { transformBox: 'fill-box', transformOrigin: 'center' };
+  const eyelid = (blink: boolean): React.CSSProperties => ({
+    ...fillBox,
+    transform: `scaleY(${blink ? 0.06 : 1})`,
+    transition: `transform ${blink ? 70 : 140}ms cubic-bezier(.4,0,.2,1)`,
+  });
+
+  const renderEye = (cx: number, stroke: string, irisRef: React.RefObject<SVGGElement | null>, id: string) => (
+    <g id={id} style={eyelid(isBlinking)}>
+      <ellipse
+        cx={cx}
+        cy="180"
+        rx="40"
+        ry={eyeRy}
+        fill="#060914"
+        stroke={stroke}
+        strokeWidth="1.8"
+        strokeOpacity="0.75"
+        filter="url(#cleanGlow)"
+        className="face-geo"
+        style={geo({ ry: `${eyeRy}px` })}
+      />
+      <g ref={irisRef} style={{ willChange: 'transform' }}>
+        <circle cx={cx} cy="180" r={irisR} fill="url(#cleanIris)" filter="url(#cleanGlow)" className="face-geo" style={geo({ r: `${irisR}px` })} />
+        <circle cx={cx} cy="180" r={pupilR} fill="#030611" className="face-geo" style={geo({ r: `${pupilR}px` })} />
+        <circle cx={cx - 4} cy="176" r="2.8" fill="#ffffff" opacity="0.9" />
+      </g>
+    </g>
+  );
 
   return (
     <div
@@ -225,8 +279,8 @@ const CompanionFaceInner: React.FC<CompanionFaceProps> = ({
     >
       {/* Ethereal Aura Breathing */}
       <div
-        className="absolute inset-0 pointer-events-none opacity-20 transition-transform duration-1000"
-        style={{ transform: `scale(${isHovered ? 1.05 : 1})` }}
+        className="absolute inset-0 pointer-events-none opacity-20 transition-transform duration-1000 ease-out"
+        style={{ transform: `scale(${isHovered ? 1.06 : 1})` }}
       >
         <div
           className="absolute inset-0 aura-pulse"
@@ -237,19 +291,20 @@ const CompanionFaceInner: React.FC<CompanionFaceProps> = ({
         />
       </div>
 
-      {/* Main Minimalist Futuristic Face */}
+      {/* Main Minimalist Futuristic Face (gently floats while idle) */}
+      <div className="relative w-full max-w-[500px] aspect-[4/3] z-10 face-enter">
       <div
-        className="relative w-full max-w-[500px] aspect-[4/3] flex items-center justify-center z-10 transition-transform duration-500"
+        className="w-full h-full flex items-center justify-center"
         style={{
           transform: `rotate(${headTilt}deg)`,
+          transition: 'transform 700ms cubic-bezier(.34,1.3,.64,1)',
         }}
       >
         <svg
+          ref={svgRef}
           viewBox="0 0 500 360"
-          className="w-full h-full transition-transform duration-300"
-          style={{
-            transform: `translate3d(${gaze.x * 5}px, ${gaze.y * 5}px, 0)`,
-          }}
+          className="w-full h-full"
+          style={{ willChange: 'transform' }}
         >
           <defs>
             <filter id="cleanGlow" x="-25%" y="-25%" width="150%" height="150%">
@@ -284,6 +339,7 @@ const CompanionFaceInner: React.FC<CompanionFaceProps> = ({
             strokeWidth="1.2"
             strokeOpacity="0.22"
             filter="url(#softAura)"
+            className="contour-glow"
           />
 
           {/* Delicate Cheekbone Light Contours */}
@@ -294,7 +350,7 @@ const CompanionFaceInner: React.FC<CompanionFaceProps> = ({
             strokeWidth="1.2"
             strokeOpacity={cheekGlowOpacity}
             strokeLinecap="round"
-            className="transition-opacity duration-700"
+            style={{ transition: 'stroke-opacity 700ms ease' }}
           />
           <path
             d="M 375,210 Q 345,225 320,215"
@@ -303,161 +359,90 @@ const CompanionFaceInner: React.FC<CompanionFaceProps> = ({
             strokeWidth="1.2"
             strokeOpacity={cheekGlowOpacity}
             strokeLinecap="round"
-            className="transition-opacity duration-700"
+            style={{ transition: 'stroke-opacity 700ms ease' }}
           />
 
           {/* Eyebrows with Asymmetrical Micro-Expression Angles */}
           <line
             x1="155"
-            y1={138 + browY - browAngleLeft * 0.5}
+            y1="138"
             x2="215"
-            y2={138 + browY + browAngleLeft * 0.5}
+            y2="138"
             stroke={primaryColor}
             strokeWidth="2"
             strokeLinecap="round"
             strokeOpacity="0.65"
-            className="transition-all duration-300"
+            style={{
+              ...fillBox,
+              transform: `translateY(${browY}px) rotate(${browLeftDeg}deg)`,
+              transition: 'transform 450ms cubic-bezier(.34,1.4,.64,1)',
+            }}
           />
-
           <line
             x1="285"
-            y1={138 + browY + browAngleRight * 0.5}
+            y1="138"
             x2="345"
-            y2={138 + browY - browAngleRight * 0.5}
+            y2="138"
             stroke={secondaryColor}
             strokeWidth="2"
             strokeLinecap="round"
             strokeOpacity="0.65"
-            className="transition-all duration-300"
+            style={{
+              ...fillBox,
+              transform: `translateY(${browY}px) rotate(${browRightDeg}deg)`,
+              transition: 'transform 450ms cubic-bezier(.34,1.4,.64,1)',
+            }}
           />
 
-          {/* LEFT EYE */}
-          <g id="left-eye" className="transition-all duration-150">
-            <ellipse
-              cx="185"
-              cy="180"
-              rx="40"
-              ry={isBlinking ? 1.5 : Math.max(3, 26 * (1 - eyeSquint))}
-              fill="#060914"
-              stroke={primaryColor}
-              strokeWidth="1.8"
-              strokeOpacity="0.75"
-              filter="url(#cleanGlow)"
-            />
+          {renderEye(185, primaryColor, leftIrisRef, 'left-eye')}
+          {renderEye(315, secondaryColor, rightIrisRef, 'right-eye')}
 
-            {!isBlinking && (
-              <>
-                {/* Iris */}
-                <circle
-                  cx={185 + eyeShiftX}
-                  cy={180 + eyeShiftY}
-                  r={16 * pupilDilation}
-                  fill="url(#cleanIris)"
-                  filter="url(#cleanGlow)"
-                />
-
-                {/* Pupil */}
-                <circle
-                  cx={185 + eyeShiftX}
-                  cy={180 + eyeShiftY}
-                  r={7 * pupilDilation}
-                  fill="#030611"
-                />
-
-                {/* Specular Glimmer */}
-                <circle
-                  cx={181 + eyeShiftX}
-                  cy={176 + eyeShiftY}
-                  r="2.8"
-                  fill="#ffffff"
-                  opacity="0.9"
-                />
-              </>
-            )}
-          </g>
-
-          {/* RIGHT EYE */}
-          <g id="right-eye" className="transition-all duration-150">
-            <ellipse
-              cx="315"
-              cy="180"
-              rx="40"
-              ry={isBlinking ? 1.5 : Math.max(3, 26 * (1 - eyeSquint))}
-              fill="#060914"
-              stroke={secondaryColor}
-              strokeWidth="1.8"
-              strokeOpacity="0.75"
-              filter="url(#cleanGlow)"
-            />
-
-            {!isBlinking && (
-              <>
-                {/* Iris */}
-                <circle
-                  cx={315 + eyeShiftX}
-                  cy={180 + eyeShiftY}
-                  r={16 * pupilDilation}
-                  fill="url(#cleanIris)"
-                  filter="url(#cleanGlow)"
-                />
-
-                {/* Pupil */}
-                <circle
-                  cx={315 + eyeShiftX}
-                  cy={180 + eyeShiftY}
-                  r={7 * pupilDilation}
-                  fill="#030611"
-                />
-
-                {/* Specular Glimmer */}
-                <circle
-                  cx={311 + eyeShiftX}
-                  cy={176 + eyeShiftY}
-                  r="2.8"
-                  fill="#ffffff"
-                  opacity="0.9"
-                />
-              </>
-            )}
-          </g>
-
-          {/* Minimalist Mouth Waveform */}
+          {/* Minimalist Mouth: resting curve cross-fades into a speaking waveform */}
           <g id="clean-mouth" filter="url(#cleanGlow)">
-            {isSpeaking ? (
-              <>
-                <ellipse
-                  cx="250"
-                  cy={mouthCurveY}
-                  rx={28 + mouthOpenness * 10}
-                  ry={mouthHeight}
-                  fill="#050814"
-                  stroke={primaryColor}
-                  strokeWidth="2"
-                  strokeOpacity="0.9"
-                />
-                <line
-                  x1={228 - mouthOpenness * 6}
-                  y1={mouthCurveY}
-                  x2={272 + mouthOpenness * 6}
-                  y2={mouthCurveY}
-                  stroke="#ffffff"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                />
-              </>
-            ) : (
-              <path
-                d={`M 215,${baseMouthY} Q 250,${mouthCurveY} 285,${baseMouthY}`}
-                fill="none"
+            <g style={{ opacity: isSpeaking ? 1 : 0, transition: 'opacity 220ms ease' }}>
+              <ellipse
+                cx="250"
+                cy={mouthCurveY}
+                rx={mouthRx}
+                ry={mouthHeight}
+                fill="#050814"
                 stroke={primaryColor}
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeOpacity="0.65"
-                className="transition-all duration-300"
+                strokeWidth="2"
+                strokeOpacity="0.9"
+                className="mouth-geo"
+                style={geo({ cy: `${mouthCurveY}px`, rx: `${mouthRx}px`, ry: `${mouthHeight}px` })}
               />
-            )}
+              <line
+                x1="228"
+                y1="0"
+                x2="272"
+                y2="0"
+                stroke="#ffffff"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                className="mouth-geo"
+                style={{
+                  ...fillBox,
+                  transform: `translateY(${mouthCurveY}px) scaleX(${(44 + mouthOpenness * 12) / 44})`,
+                }}
+              />
+            </g>
+            <path
+              d={idleMouthD}
+              fill="none"
+              stroke={primaryColor}
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeOpacity="0.65"
+              style={geo({
+                d: `path("${idleMouthD}")`,
+                opacity: isSpeaking ? 0 : 1,
+                transition: 'd 500ms cubic-bezier(.34,1.3,.64,1), opacity 220ms ease',
+              })}
+            />
           </g>
         </svg>
+      </div>
       </div>
 
       {/* Clean Ingesting / Absorbing Beacon */}
