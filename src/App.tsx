@@ -64,6 +64,7 @@ import { generatePersona } from './services/genesis';
 import { voiceInfo } from './services/voiceCatalog';
 import confetti from 'canvas-confetti';
 import { RELEASES } from './services/releaseNotes';
+import { useVisibleViewport } from './hooks/useVisibleViewport';
 import {
   BookOpen,
   ScanLine,
@@ -91,6 +92,7 @@ export default function App() {
   const [identity, setIdentity] = useState<CompanionIdentity>(() => loadCompanionIdentity());
   const cognitiveEngineRef = useRef<CognitiveEngine | null>(null);
   const chatHistoryRef = useRef<ChatTurn[]>([]);
+  const viewport = useVisibleViewport();
 
   const [mood, setMood] = useState<CompanionMood>('Contemplative');
   const [expression, setExpression] = useState<FacialExpression>('focused');
@@ -1121,7 +1123,16 @@ export default function App() {
   }
 
   return (
-    <div className="relative w-screen h-screen h-[100dvh] flex flex-col justify-between overflow-hidden bg-[#03060f] text-slate-100">
+    <div
+      className="fixed left-0 w-screen flex flex-col justify-between overflow-hidden bg-[#03060f] text-slate-100"
+      data-keyboard={viewport.keyboardOpen ? 'open' : undefined}
+      // Size the app to the visible area so nothing hides behind the on-screen keyboard.
+      style={{
+        top: viewport.offsetTop,
+        height: viewport.height ? `${viewport.height}px` : '100dvh',
+        ['--app-h' as string]: viewport.height ? `${viewport.height}px` : '100dvh',
+      }}
+    >
       {/* Top Minimalist Autonomous HUD */}
       <AutonomousHUD
         identity={identity}
@@ -1142,7 +1153,7 @@ export default function App() {
       />
 
       {/* Main Viewport: Autonomous Facial Interface Dominating 75%+ of Space */}
-      <main className="relative flex-1 w-full flex flex-col items-center justify-center overflow-hidden">
+      <main className="relative flex-1 min-h-0 w-full flex flex-col items-center justify-center overflow-hidden">
         <CompanionFace
           identity={identity}
           mood={mood}
@@ -1161,6 +1172,7 @@ export default function App() {
           onSendMessage={handleSendMessage}
           menuItems={menuItems}
           onStop={handleStop}
+          compact={viewport.keyboardOpen}
         />
       </footer>
 

@@ -19,6 +19,8 @@ interface InteractionStreamProps {
   onSendMessage: (text: string) => void;
   menuItems?: PlusMenuItem[];
   onStop?: () => void;
+  /** True while the on-screen keyboard is open — tightens spacing so the face stays visible. */
+  compact?: boolean;
 }
 
 const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
@@ -28,6 +30,7 @@ const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
   onSendMessage,
   menuItems = [],
   onStop,
+  compact = false,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -122,10 +125,11 @@ const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
     <div
       className="relative w-full max-w-2xl mx-auto px-4 z-20 flex flex-col gap-3"
       // Leave room at the bottom so the hosting badge never covers the message bar.
-      style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 64px)' }}
+      // While typing, the keyboard covers the badge area, so only a small gap is needed.
+      style={{ paddingBottom: compact ? '8px' : 'calc(env(safe-area-inset-bottom, 0px) + 64px)' }}
     >
       {/* Living Dialogue Manifestation */}
-      <div className="min-h-[90px] flex flex-col justify-end">
+      <div className={`${compact ? "min-h-0" : "min-h-[90px]"} flex flex-col justify-end`}>
         {currentInteraction?.lifecycleNotice && (
           <div key={currentInteraction.lifecycleNotice}
             className="fade-in mb-2 px-3 py-1 rounded-full bg-slate-900/40 border border-slate-800 text-[10px] font-mono text-slate-400 text-center tracking-wider">
@@ -161,7 +165,7 @@ const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
                   const el = e.currentTarget;
                   stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
                 }}
-                className="max-h-[42vh] overflow-y-auto overscroll-contain select-text"
+                className={`${compact ? "max-h-[calc(var(--app-h,100dvh)*0.22)]" : "max-h-[calc(var(--app-h,100dvh)*0.42)]"} overflow-y-auto overscroll-contain select-text`}
                 style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
               >
                 <p className="whitespace-pre-wrap font-light break-words">{currentInteraction.companionResponse}</p>
