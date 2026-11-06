@@ -79,9 +79,16 @@ class SpeechService {
 
       // Pacing always comes from the tuned profile (older saved profiles used a
       // slow, clipped cadence); only the user's chosen voice is carried over.
+      // Each companion has its own slight pitch/speed and voice character.
+      const own = preferences.voiceProfile;
+      const tuned = getRecommendedVoiceProfile(companionName, archetype);
+      const near = (n: unknown) => typeof n === 'number' && n >= 0.88 && n <= 1.12;
       const profile = {
-        ...getRecommendedVoiceProfile(companionName, archetype),
-        preferredVoiceName: preferences.voiceProfile?.preferredVoiceName,
+        ...tuned,
+        timbre: own?.timbre || tuned.timbre,
+        pitchMultiplier: near(own?.pitchMultiplier) ? own!.pitchMultiplier : tuned.pitchMultiplier,
+        rateMultiplier: near(own?.rateMultiplier) ? own!.rateMultiplier : tuned.rateMultiplier,
+        preferredVoiceName: own?.preferredVoiceName,
       };
       const voice = findBestVoiceForCompanion(this.voices, profile, companionName);
 

@@ -91,7 +91,9 @@ export const CompanionFace: React.FC<CompanionFaceProps> = ({
   useEffect(() => {
     let timeoutId: number;
     const scheduleBlink = () => {
-      const nextBlink = Math.random() * 4500 + 2600;
+      // Each companion has its own blink rhythm.
+      const rate = identity.persona?.blinkRate || 1;
+      const nextBlink = (Math.random() * 4500 + 2600) / rate;
       timeoutId = window.setTimeout(() => {
         setIsBlinking(true);
         setTimeout(() => {
@@ -103,7 +105,7 @@ export const CompanionFace: React.FC<CompanionFaceProps> = ({
 
     scheduleBlink();
     return () => clearTimeout(timeoutId);
-  }, []);
+  }, [identity.persona?.blinkRate]);
 
   // Subtle living micro-saccades (natural involuntary optical adjustments)
   useEffect(() => {

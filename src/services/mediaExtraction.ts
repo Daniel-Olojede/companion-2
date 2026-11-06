@@ -424,6 +424,93 @@ async function extractImage(file: File, onProgress: ProgressFn): Promise<{ segme
   }
 }
 
+export interface ScanResult {
+  /** What the photo shows. */
+  caption: string;
+  /** Text read from the photo (may be empty). */
+  text: string;
+  source: 'online' | 'on-device';
+}
+
+/**
+ * Downloads the on-device vision model to storage without loading it into
+ * memory, so scanning works offline later. Safe to run next to the brain.
+ */
+export function downloadVisionModel(): Promise<void> {
+  const w = new Worker(new URL('../workers/vision.worker.ts', import.meta.url), { type: 'module' });
+  return new Promise<void>((resolve, reject) => {
+    w.onmessage = (e) => {
+      if (e.data.type === 'downloaded') resolve();
+      else if (e.data.type === 'error') reject(new Error(e.data.message));
+      else return;
+      w.terminate();
+    };
+    w.postMessage({ type: 'download' });
+  });
+}
+
+/**
+ * Looks at a photo from the camera or gallery: reads the text in it and
+ * describes what it shows. Uses the cloud when online (more accurate) and
+ * the on-device vision model otherwise.
+ */
+export async function scanImage(image: Blob, onProgress: ProgressFn = () => {}): Promise<ScanResult> {
+  const file = image instanceof File ? image : new File([image], 'scan.jpg', { type: image.type || 'image/jpeg' });
+  const jpeg = await imageToJpeg(file, 1600);
+  if (!jpeg) throw new Error("I couldn't open that picture. Try taking it again.");
+
+  onProgress({ stage: 'Looking closely…' });
+  const online = await describeImageOnline(jpeg.blob, 'camera scan');
+  if (online) {
+    const m = online.match(/TEXT IN IMAGE:\s*([\s\S]*?)\s*DESCRIPTION:\s*([\s\S]*)$/i);
+    const text = m ? m[1].trim() : '';
+    return {
+      caption: m ? m[2].trim() : online,
+      text: /^"?none"?\.?$/i.test(text) ? '' : text,
+      source: 'online',
+    };
+  }
+
+  // Low-memory phones: rest the brain while the eyes work, then wake it again.
+  const lowEnd = isLowEndDevice();
+  if (lowEnd) releaseBrain();
+  try {
+    const small = (await imageToJpeg(file, 768))?.blob || jpeg.blob;
+    if (!visionWorker) {
+      visionWorker = new Worker(new URL('../workers/vision.worker.ts', import.meta.url), { type: 'module' });
+    }
+    const w = visionWorker;
+    const id = ++visionMsgId;
+    const r = await new Promise<{ caption: string; text: string }>((resolve, reject) => {
+      const handler = (e: MessageEvent) => {
+        const m = e.data;
+        if (m.type === 'load-progress' && m.total > 0) {
+          onProgress({ stage: 'Getting my eyes ready…', percent: Math.min(100, Math.round((m.loaded / m.total) * 100)) });
+        } else if (m.id === id && m.type === 'result') {
+          w.removeEventListener('message', handler);
+          resolve({ caption: m.caption || '', text: m.text || '' });
+        } else if (m.id === id && m.type === 'error') {
+          w.removeEventListener('message', handler);
+          reject(new Error(m.message));
+        }
+      };
+      w.addEventListener('message', handler);
+      w.postMessage({ type: 'scan', id, image: small });
+    });
+    return { ...r, source: 'on-device' };
+  } catch (err) {
+    if (!navigator.onLine) {
+      throw new Error("My eyes haven't finished downloading yet, so I can't scan offline right now. They'll be ready after I've been online for a bit.");
+    }
+    throw err;
+  } finally {
+    if (lowEnd) {
+      unloadMediaModels();
+      warmUpBrainIfCached();
+    }
+  }
+}
+
 async function readText(file: File): Promise<string> {
   const text = await file.text();
   if (ext(file.name) === 'json') {

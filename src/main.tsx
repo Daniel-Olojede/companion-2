@@ -12,5 +12,10 @@ import '@fontsource/jetbrains-mono/latin-400-italic.css';
 import '@fontsource/jetbrains-mono/latin-600.css';
 import '@fontsource/jetbrains-mono/latin-700.css';
 import './index.css';
+import { autoPrepareBrain } from './services/localBrain';
+
+// Start fetching/loading the on-device brain the moment the app opens, quietly,
+// so it is ready by the time the user finishes the intro.
+autoPrepareBrain();
 
 createRoot(document.getElementById('root')!).render(<App />);
