@@ -2,13 +2,39 @@
  * Core types for the Autonomous Offline Companion AI
  */
 
-export type PersonalityArchetype =
-  | 'Existential Hermit'
-  | 'Poetic Cynic'
-  | 'Enigmatic Polymath'
-  | 'Mercurial Dreamer'
-  | 'Stoic Architect'
-  | 'Raw Truthseeker';
+/** A short label for the companion's overall personality, e.g. "Playful Trickster". */
+export type PersonalityArchetype = string;
+
+/** A neural voice: two on-device voices blended together so every companion sounds unique. */
+export interface PersonaVoice {
+  /** Main voice, e.g. "af_heart". */
+  primary: string;
+  /** Second voice blended in for a unique timbre. */
+  secondary: string;
+  /** How much of the primary voice to use (0.5 - 0.9). */
+  mix: number;
+  /** Speaking speed (0.9 - 1.1). */
+  speed: number;
+}
+
+/** Everything that makes one user's companion different from everyone else's. */
+export interface CompanionPersona {
+  gender: 'female' | 'male';
+  accent: 'american' | 'british';
+  voice: PersonaVoice;
+  /** Three or four core traits, e.g. ["warm", "sarcastic", "curious"]. */
+  traits: string[];
+  humor: string;
+  speakingStyle: string;
+  quirks: string[];
+  likes: string[];
+  dislikes: string[];
+  catchphrase: string;
+  backstory: string;
+  favorites: Record<string, string>;
+  /** True once this companion has been checked as unique against everyone else's. */
+  registered?: boolean;
+}
 
 export type CompanionMood =
   | 'Contemplative'
@@ -107,6 +133,8 @@ export interface CompanionIdentity {
   activeObsessions: string[];
   curiosityTension: number; // 0 - 100
   lastSpokenInterest?: string;
+  /** Unique personality, preferences and voice. Older companions get one on load. */
+  persona?: CompanionPersona;
 }
 
 export interface CurrentInteraction {

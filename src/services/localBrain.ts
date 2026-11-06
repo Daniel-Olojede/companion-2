@@ -329,7 +329,7 @@ Answer the user's question directly and briefly in plain sentences. If you are n
   return `You are ${identity.name}, a personal companion who lives on the user's device. Personality: ${identity.archetype}${
     identity.toneDescription ? ` (${identity.toneDescription})` : ''
   }.
-You are currently running ${offline ? 'fully offline, ' : ''}on the user's device.
+${identity.persona ? `Traits: ${identity.persona.traits.join(', ')}. Humour: ${identity.persona.humor}. You love ${identity.persona.likes.slice(0, 3).join(', ')} and dislike ${identity.persona.dislikes[0]}.\n` : ''}You are currently running ${offline ? 'fully offline, ' : ''}on the user's device.
 ${about ? `\nWhat you know about the user: ${about}\n` : ''}
 ${capabilitiesSummary(identity.name)}
 ${skills ? `\nThings the user has taught you: ${skills}.` : ''}

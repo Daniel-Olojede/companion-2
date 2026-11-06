@@ -362,7 +362,7 @@ export class CognitiveEngine {
 
     // 5. If user mentions voice or sound
     if (/voice|sound like|accent|sound robotic/i.test(lower)) {
-      return `My vocal cadence is calibrated to match my name, ${name}. If you tap my name in the top bar, you can audition and switch to any natural neural voice installed on your device that you prefer.`;
+      return `That's my own voice, a blend nobody else's companion has. Say "new voice" if you'd like a different one, or "sound like a man" or "sound like a woman".`;
     }
 
     // 6. If an acquired skill is genuinely referenced, converse about the idea naturally

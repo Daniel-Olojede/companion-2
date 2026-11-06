@@ -14,6 +14,28 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: 7,
+    date: '2026-11-06',
+    title: 'A voice of my own, and phone control',
+    features: [
+      {
+        name: 'A natural, human-sounding voice',
+        detail: "I now speak with a neural voice that runs right on your phone instead of the robotic built-in one. It downloads once (about 90 MB) in the background and then works offline. My voice is a blend made just for me, so nobody else's companion sounds the same.",
+        tryIt: 'Say "new voice" or "sound like a man"',
+      },
+      {
+        name: 'Uniquely yours',
+        detail: 'Every companion now has its own name, personality, sense of humour, quirks, likes, dislikes and favourites, and no two users get the same one. Tap my name at the top to see mine.',
+        tryIt: 'Ask "what\'s your favourite food?"',
+      },
+      {
+        name: 'Phone control by voice',
+        detail: 'Ask me to turn the torch on or off, flash SOS, vibrate, keep the screen on, check the battery, find where you are, call or text someone you\'ve saved, open WhatsApp, get directions or play something on YouTube.',
+        tryIt: 'Say "turn on the torch"',
+      },
+    ],
+  },
+  {
     version: 6,
     date: '2026-11-06',
     title: 'Scan, languages, science solver and essays',

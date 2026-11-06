@@ -1,9 +1,11 @@
-import { CompanionPreferences, CompanionIdentity } from '../types';
+import { CompanionPreferences, PersonaVoice } from '../types';
 import {
   getRecommendedVoiceProfile,
   findBestVoiceForCompanion,
-  formatNaturalSpeechPhrases
+  formatNaturalSpeechPhrases,
+  normaliseForSpeech,
 } from './voiceProfiles';
+import { isNeuralVoiceReady, neuralChunks, playNeural, NeuralPlayback } from './neuralVoice';
 
 export interface SpeechCallback {
   onStart?: () => void;
@@ -20,6 +22,14 @@ class SpeechService {
   private phraseQueue: string[] = [];
   private activePhraseIndex: number = 0;
   private voices: SpeechSynthesisVoice[] = [];
+  private personaVoice: PersonaVoice | null = null;
+  private neural: NeuralPlayback | null = null;
+  private speakToken = 0;
+
+  /** The companion's own blended neural voice (used whenever it's ready). */
+  public setPersonaVoice(voice: PersonaVoice | null | undefined): void {
+    this.personaVoice = voice || null;
+  }
 
   constructor() {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -56,14 +66,63 @@ class SpeechService {
     companionName: string = 'Vesper',
     archetype: string = 'Poetic Cynic'
   ): void {
-    if (this.isMuted || !this.synth) {
+    const neuralOk = !!this.personaVoice && isNeuralVoiceReady() && !preferences.voiceProfile?.preferredVoiceName;
+    if (this.isMuted || (!this.synth && !neuralOk)) {
       this.simulateSpeechWithoutAudio(text, callbacks);
       return;
     }
 
-    try {
-      this.stop();
+    this.stop();
+    const token = ++this.speakToken;
 
+    // The natural on-device voice, unless the user picked one of the phone's voices.
+    if (neuralOk && this.personaVoice) {
+      const chunks = neuralChunks(normaliseForSpeech(text));
+      if (chunks.length === 0) {
+        callbacks?.onEnd?.();
+        return;
+      }
+      let started = false;
+      this.isSpeaking = true;
+      const playback = playNeural(chunks, this.personaVoice, (o) => callbacks?.onPhoneme?.(o, o > 0.1 ? 'aa' : 'rest'), () => {
+        started = true;
+        callbacks?.onStart?.();
+      });
+      this.neural = playback;
+      playback.done
+        .then(() => {
+          if (token !== this.speakToken) return;
+          this.neural = null;
+          this.isSpeaking = false;
+          callbacks?.onPhoneme?.(0, 'rest');
+          callbacks?.onEnd?.();
+        })
+        .catch((err) => {
+          if (token !== this.speakToken) return;
+          console.warn('Natural voice failed, using the device voice:', err);
+          this.neural = null;
+          this.isSpeaking = false;
+          if (!started) this.speakWithDevice(text, preferences, callbacks, companionName, archetype);
+          else callbacks?.onEnd?.();
+        });
+      return;
+    }
+
+    this.speakWithDevice(text, preferences, callbacks, companionName, archetype);
+  }
+
+  private speakWithDevice(
+    text: string,
+    preferences: CompanionPreferences,
+    callbacks: SpeechCallback | undefined,
+    companionName: string,
+    archetype: string
+  ): void {
+    if (!this.synth) {
+      this.simulateSpeechWithoutAudio(text, callbacks);
+      return;
+    }
+    try {
       // Ensure fresh voice cache
       this.refreshVoices();
 
@@ -81,6 +140,8 @@ class SpeechService {
       // slow, clipped cadence); only the user's chosen voice is carried over.
       const profile = {
         ...getRecommendedVoiceProfile(companionName, archetype),
+        // Match the phone voice's gender to the companion's own voice.
+        ...(this.personaVoice ? { timbre: (/^[ab]f_/.test(this.personaVoice.primary) ? 'velveteen' : 'resonant') as 'velveteen' | 'resonant' } : {}),
         preferredVoiceName: preferences.voiceProfile?.preferredVoiceName,
       };
       const voice = findBestVoiceForCompanion(this.voices, profile, companionName);
@@ -156,6 +217,9 @@ class SpeechService {
   }
 
   public stop(): void {
+    this.speakToken++;
+    this.neural?.stop();
+    this.neural = null;
     this.isSpeaking = false;
     this.phraseQueue = [];
     this.activePhraseIndex = 0;

@@ -56,6 +56,11 @@ import { detectLanguage, resolveLanguage, LANGUAGES } from './services/offlineTr
 import { solveScience, formatSolution } from './services/solvers';
 import { parseEssayIntent, writeEssay } from './services/essayWriter';
 import { unseenReleases, markReleasesSeen, isWhatsNewQuestion, whatsNewText, Release } from './services/releaseNotes';
+import { runDeviceAction, runTaggedActions } from './services/deviceActions';
+import { ensureUniqueCompanion } from './services/companionRegistry';
+import { autoPrepareNeuralVoice, isNeuralVoiceDisabled, setNeuralVoiceEnabled, getNeuralVoiceState } from './services/neuralVoice';
+import { generatePersona } from './services/genesis';
+import { voiceInfo } from './services/voiceCatalog';
 import confetti from 'canvas-confetti';
 
 /** What the camera last saw, so "translate this" / "what is this" can follow up. */
@@ -118,6 +123,34 @@ export default function App() {
     };
   }, []);
 
+  // The companion's own blended natural voice.
+  useEffect(() => {
+    speechService.setPersonaVoice(identity.persona?.voice);
+  }, [identity.persona?.voice]);
+
+  useEffect(() => {
+    autoPrepareNeuralVoice(identity.persona?.voice);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Make sure no other user has the same companion (name, voice, personality).
+  useEffect(() => {
+    let cancelled = false;
+    const check = async () => {
+      const current = cognitiveEngineRef.current?.getIdentity() || identity;
+      const unique = await ensureUniqueCompanion(current, !isOnboarded());
+      if (!cancelled && unique) handleUpdateIdentityRef.current(unique);
+    };
+    const timer = setTimeout(check, 3000);
+    window.addEventListener('online', check);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      window.removeEventListener('online', check);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Initialize cognitive engine
   useEffect(() => {
     if (!cognitiveEngineRef.current) {
@@ -142,6 +175,9 @@ export default function App() {
       cognitiveEngineRef.current.updateIdentity(updated);
     }
   }, []);
+
+  const handleUpdateIdentityRef = useRef(handleUpdateIdentity);
+  handleUpdateIdentityRef.current = handleUpdateIdentity;
 
   // Handle user sending an utterance (with Translation & Exam auto-routing)
   const handleSendMessage = useCallback(
@@ -222,7 +258,7 @@ export default function App() {
       if (isWhatsNewQuestion(userInput)) {
         setMood('Vibrant');
         setExpression('playful');
-        replyNow(whatsNewText(), {}, "Here's what's new. I can scan things with the camera, translate languages offline, solve maths, physics and chemistry step by step, and write essays.");
+        replyNow(whatsNewText(), {}, "Here's what's new. I've got my own natural voice now, my own personality, and I can control your phone, like turning on the torch. The details are on screen.");
         return;
       }
 
@@ -248,6 +284,53 @@ export default function App() {
           retryBrain().catch(() => {});
           replyNow("Okay, I'm loading my brain now. I'll show the progress at the top.");
         }
+        return;
+      }
+
+      // 0a2. Voice: switch between the natural voice and the phone's voices, or get a new voice.
+      if (/^(?:use (?:your |the )?(?:natural|real|human|neural) voice|sound (?:more )?(?:natural|human))$/.test(cmd)) {
+        setNeuralVoiceEnabled(true, identity.persona?.voice);
+        const prefs = { ...identity.preferences, voiceProfile: identity.preferences.voiceProfile ? { ...identity.preferences.voiceProfile, preferredVoiceName: undefined } : undefined };
+        handleUpdateIdentity({ ...identity, preferences: prefs });
+        const st = getNeuralVoiceState();
+        replyNow(st.status === 'ready' ? "This is my natural voice." : "Okay, I'm getting my natural voice ready. It downloads once (about 90 MB) and then works offline. I'll switch over as soon as it's done.");
+        return;
+      }
+      if (/^(?:use (?:the |my )?(?:phone'?s?|device|built[- ]in|system) voice|turn off (?:your |the )?natural voice)$/.test(cmd)) {
+        setNeuralVoiceEnabled(false);
+        replyNow("Okay, I'm using your phone's built-in voice now. Say \"use your natural voice\" to switch back.");
+        return;
+      }
+      if (/^(?:change|switch|try|give yourself) (?:your |a )?(?:new |different )?voice$|^(?:new|different) voice$/.test(cmd) || /\b(?:be|sound like) a (?:man|guy|boy|male|woman|girl|lady|female)\b/.test(cmd)) {
+        if (navigator.onLine === false && !isNeuralVoiceDisabled()) {
+          replyNow("I need internet once to fetch a new voice. Ask me again when you're online.");
+          return;
+        }
+        const wantMale = /\b(?:man|guy|boy|male)\b/.test(cmd);
+        const wantFemale = /\b(?:woman|girl|lady|female)\b/.test(cmd);
+        const gender = wantMale ? 'male' : wantFemale ? 'female' : identity.persona?.gender;
+        const fresh = generatePersona(gender);
+        const persona = identity.persona
+          ? { ...identity.persona, gender: fresh.gender, accent: fresh.accent, voice: fresh.voice, registered: false }
+          : fresh;
+        const updated = { ...identity, persona };
+        handleUpdateIdentity(updated);
+        speechService.setPersonaVoice(persona.voice);
+        if (isNeuralVoiceDisabled()) setNeuralVoiceEnabled(true, persona.voice);
+        ensureUniqueCompanion(updated, false).then((u) => u && handleUpdateIdentityRef.current(u));
+        const a = voiceInfo(persona.voice.primary)?.label;
+        const b = voiceInfo(persona.voice.secondary)?.label;
+        replyNow(`How's this? It's a new blend, mostly ${a} with a bit of ${b}. Say "new voice" again if you want another one.`);
+        return;
+      }
+
+      // 0a3. Phone actions: torch, vibrate, keep screen on, battery, location, calls, texts, maps...
+      const lastReply = [...chatHistoryRef.current].reverse().find((t) => t.role === 'companion')?.text;
+      const action = await runDeviceAction(userInput, { lastReply }).catch(() => null);
+      if (action) {
+        setMood('Vibrant');
+        setExpression('playful');
+        replyNow(action.response, { activeSkillInvoked: 'Phone control', lifecycleNotice: action.notice }, action.spoken);
         return;
       }
 
@@ -539,6 +622,14 @@ export default function App() {
           if (!reply) {
             const fromLibrary = await answerFromKnowledge(userInput).catch(() => null);
             if (fromLibrary) reply = fromLibrary.response;
+          }
+
+          // The online AI can trigger phone actions with hidden [[do:...]] tags.
+          if (reply && /\[\[do:/.test(reply)) {
+            const lastReply = [...chatHistoryRef.current].reverse().find((t) => t.role === 'companion')?.text;
+            const tagged = await runTaggedActions(reply, { lastReply });
+            reply = [tagged.text, tagged.extra?.response].filter(Boolean).join(' ');
+            if (tagged.extra?.notice) result.purgeNotice = tagged.extra.notice;
           }
 
           if (reply && reply.trim()) {

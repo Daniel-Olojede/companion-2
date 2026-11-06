@@ -3,6 +3,8 @@ import { CompanionIdentity, CompanionMood } from '../types';
 import { X, Play, Globe, WifiOff } from 'lucide-react';
 import { getRecommendedVoiceProfile } from '../services/voiceProfiles';
 import { speechService } from '../services/speechSynthesis';
+import { onNeuralVoiceChange, NeuralVoiceState } from '../services/neuralVoice';
+import { voiceInfo } from '../services/voiceCatalog';
 
 interface AutonomousHUDProps {
   identity: CompanionIdentity;
@@ -43,6 +45,25 @@ export const AutonomousHUD: React.FC<AutonomousHUDProps> = ({
   const [selectedVoiceName, setSelectedVoiceName] = useState<string>(
     identity.preferences.voiceProfile?.preferredVoiceName || ''
   );
+
+  const [neural, setNeural] = useState<NeuralVoiceState>({ status: 'absent' });
+  useEffect(() => onNeuralVoiceChange(setNeural), []);
+  const persona = identity.persona;
+  const voiceLabel = persona
+    ? `${voiceInfo(persona.voice.primary)?.label || persona.voice.primary} + ${voiceInfo(persona.voice.secondary)?.label || persona.voice.secondary} (${Math.round(persona.voice.mix * 100)}/${100 - Math.round(persona.voice.mix * 100)})`
+    : '';
+  const neuralText =
+    neural.status === 'ready'
+      ? 'Natural voice ready, works offline'
+      : neural.status === 'downloading'
+        ? `Downloading natural voice: ${neural.percent ?? 0}%`
+        : neural.status === 'loading'
+          ? 'Loading natural voice…'
+          : neural.status === 'disabled'
+            ? 'Using the phone voice. Say "use your natural voice" to switch back.'
+            : neural.status === 'error'
+              ? 'Natural voice paused, will retry online'
+              : 'Natural voice downloads automatically when online';
 
   const primaryColor = identity.preferences.themeAuraHex || '#38bdf8';
   const voiceProfile = identity.preferences.voiceProfile || getRecommendedVoiceProfile(identity.name, identity.archetype);
@@ -207,7 +228,7 @@ export const AutonomousHUD: React.FC<AutonomousHUDProps> = ({
                     onChange={(e) => handleSelectVoice(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-cyan-400"
                   >
-                    <option value="">Auto-Tuned to Name ({voiceProfile.timbre})</option>
+                    <option value="">{persona ? `Natural voice: ${voiceLabel}` : `Auto-Tuned to Name (${voiceProfile.timbre})`}</option>
                     {availableVoices.map((v) => (
                       <option key={v.name} value={v.name}>
                         {v.name} ({v.lang})
@@ -220,9 +241,22 @@ export const AutonomousHUD: React.FC<AutonomousHUDProps> = ({
                   </div>
                 )}
                 <div className="text-[10px] text-slate-500">
-                  Select any natural/neural voice installed on your phone to calibrate its vocal timbre.
+                  {neuralText}. Say &ldquo;new voice&rdquo; for a different blend, or pick one of your phone&rsquo;s voices here.
                 </div>
               </div>
+
+              {persona && (
+                <div className="space-y-1.5">
+                  <span className="text-slate-500 block text-[10px] uppercase">Personality</span>
+                  <div className="text-slate-300">{persona.traits.join(' · ')}</div>
+                  <div className="text-[11px] text-slate-400">Humour: {persona.humor}. Talks in {persona.speakingStyle}.</div>
+                  <div className="text-[11px] text-slate-400">Loves {persona.likes.join(', ')}. Can&rsquo;t stand {persona.dislikes.join(' or ')}.</div>
+                  <div className="text-[11px] text-slate-400">
+                    Favourites: {Object.entries(persona.favorites).map(([k, v]) => `${k} ${v}`).join(', ')}.
+                  </div>
+                  <div className="text-[11px] text-slate-400 italic">&ldquo;{persona.catchphrase}&rdquo;</div>
+                </div>
+              )}
 
               <div>
                 <span className="text-slate-500 block text-[10px] uppercase">Axiom</span>
@@ -250,6 +284,7 @@ export const AutonomousHUD: React.FC<AutonomousHUDProps> = ({
                   <div>✦ Tap the + in the message bar to teach me from a file, video or photo.</div>
                   <div>✦ Say &ldquo;mute&rdquo; / &ldquo;unmute&rdquo;, or &ldquo;listen for my name&rdquo; for hands-free.</div>
                   <div>✦ Reminders, timers, notes, to-do list, journal, calculator and conversions all work offline.</div>
+                  <div>✦ Phone control: &ldquo;turn on the torch&rdquo;, &ldquo;vibrate&rdquo;, &ldquo;keep the screen on&rdquo;, &ldquo;battery&rdquo;, &ldquo;call Mum&rdquo;, &ldquo;navigate to…&rdquo;.</div>
                 </div>
               </div>
             </div>
