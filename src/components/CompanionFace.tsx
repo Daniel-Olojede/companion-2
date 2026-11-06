@@ -1,28 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CompanionIdentity, CompanionMood, FacialExpression } from '../types';
 import { isLowEndDevice } from '../services/deviceProfile';
+import { useMouthLevel } from '../services/mouthLevel';
 
 interface CompanionFaceProps {
   identity: CompanionIdentity;
   mood: CompanionMood;
   expression: FacialExpression;
   isSpeaking: boolean;
-  mouthOpenness: number;
   isIngestingBook?: boolean;
 }
 
-export const CompanionFace: React.FC<CompanionFaceProps> = ({
+const CompanionFaceInner: React.FC<CompanionFaceProps> = ({
   identity,
   mood,
   expression,
   isSpeaking,
-  mouthOpenness,
   isIngestingBook = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const mouthOpenness = useMouthLevel();
   const [gaze, setGaze] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isBlinking, setIsBlinking] = useState<boolean>(false);
-  const [ambientPulse, setAmbientPulse] = useState<number>(0);
   const [microSaccade, setMicroSaccade] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isHovered, setIsHovered] = useState<boolean>(false);
 
@@ -36,9 +35,7 @@ export const CompanionFace: React.FC<CompanionFaceProps> = ({
     let currentY = 0;
     let lastX = 0;
     let lastY = 0;
-    let t = 0;
     let last = 0;
-    let lastPulse = 0;
     let animFrame: number;
     const frameMs = isLowEndDevice() ? 80 : 42;
 
@@ -63,16 +60,10 @@ export const CompanionFace: React.FC<CompanionFaceProps> = ({
       last = now;
       currentX += (targetX - currentX) * Math.min(1, 0.08 * dt);
       currentY += (targetY - currentY) * Math.min(1, 0.08 * dt);
-      t += 0.02 * dt;
-      const pulse = Math.sin(t) * 0.5 + 0.5;
       if (Math.abs(currentX - lastX) > 0.004 || Math.abs(currentY - lastY) > 0.004) {
         lastX = currentX;
         lastY = currentY;
         setGaze({ x: currentX, y: currentY });
-      }
-      if (Math.abs(pulse - lastPulse) > 0.02) {
-        lastPulse = pulse;
-        setAmbientPulse(pulse);
       }
     };
 
@@ -234,13 +225,17 @@ export const CompanionFace: React.FC<CompanionFaceProps> = ({
     >
       {/* Ethereal Aura Breathing */}
       <div
-        className="absolute inset-0 pointer-events-none transition-all duration-1000 opacity-20"
-        style={{
-          background: `radial-gradient(circle at 50% 50%, ${primaryColor} 0%, ${secondaryColor} 38%, transparent 72%)`,
-          filter: 'blur(75px)',
-          transform: `scale(${1 + ambientPulse * 0.05 + (isHovered ? 0.05 : 0)})`,
-        }}
-      />
+        className="absolute inset-0 pointer-events-none opacity-20 transition-transform duration-1000"
+        style={{ transform: `scale(${isHovered ? 1.05 : 1})` }}
+      >
+        <div
+          className="absolute inset-0 aura-pulse"
+          style={{
+            background: `radial-gradient(circle at 50% 50%, ${primaryColor} 0%, ${secondaryColor} 38%, transparent 72%)`,
+            filter: 'blur(75px)',
+          }}
+        />
+      </div>
 
       {/* Main Minimalist Futuristic Face */}
       <div
@@ -477,3 +472,6 @@ export const CompanionFace: React.FC<CompanionFaceProps> = ({
     </div>
   );
 };
+
+// Memoized so typing or streaming text doesn't force the whole face to redraw.
+export const CompanionFace = React.memo(CompanionFaceInner);

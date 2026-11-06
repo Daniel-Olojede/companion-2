@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { setMouthLevel } from './services/mouthLevel';
 import {
   CompanionIdentity,
   CompanionMood,
@@ -43,7 +44,7 @@ import { Onboarding, brainProgressLabel } from './components/Onboarding';
 import type { ExtractedContent } from './services/mediaExtraction';
 import { CompanionFace } from './components/CompanionFace';
 import { AutonomousHUD } from './components/AutonomousHUD';
-import { InteractionStream } from './components/InteractionStream';
+import { InteractionStream, type PlusMenuItem } from './components/InteractionStream';
 import { BookIngestModal } from './components/BookIngestModal';
 import { SkillsDrawer } from './components/SkillsDrawer';
 import { BackgroundTasksModal } from './components/BackgroundTasksModal';
@@ -94,7 +95,7 @@ export default function App() {
   const [mood, setMood] = useState<CompanionMood>('Contemplative');
   const [expression, setExpression] = useState<FacialExpression>('focused');
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
-  const [mouthOpenness, setMouthOpenness] = useState<number>(0);
+  const setMouthOpenness = setMouthLevel;
   const [isMuted, setIsMuted] = useState<boolean>(false);
 
   const [currentInteraction, setCurrentInteraction] = useState<CurrentInteraction | null>(null);
@@ -1089,10 +1090,31 @@ export default function App() {
     [identity]
   );
 
-  const toggleMute = () => {
+  const toggleMute = useCallback(() => {
     const muted = speechService.toggleMute();
     setIsMuted(muted);
-  };
+  }, []);
+
+  const handleStop = useCallback(() => {
+    stopLocalReply();
+    speechService.stop();
+  }, []);
+
+  // Built once per relevant change (not on every render) so the message bar
+  // doesn't redraw while the face animates or a reply streams in.
+  const menuItems = useMemo<PlusMenuItem[]>(() => [
+            { key: 'teach', label: 'Teach me', hint: 'Learn from a file, video or photo', icon: <BookOpen className="w-4 h-4" />, onSelect: () => setIsBookModalOpen(true) },
+            { key: 'scan', label: 'Scan', hint: 'Translate, identify or solve with the camera', icon: <ScanLine className="w-4 h-4" />, onSelect: () => setIsScanOpen(true) },
+            { key: 'languages', label: 'Languages', hint: 'Translate and learn, offline', icon: <Languages className="w-4 h-4" />, onSelect: () => setLanguagesOpen({}) },
+            { key: 'mute', label: isMuted ? 'Unmute voice' : 'Mute voice', hint: isMuted ? 'Hear replies out loud again' : 'Reply in text only', icon: isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />, active: isMuted, onSelect: toggleMute },
+            { key: 'handsfree', label: isWakeWordActive ? 'Stop hands-free' : 'Hands-free', hint: `Say "${identity.name}" to talk without tapping`, icon: <Ear className="w-4 h-4" />, active: isWakeWordActive, onSelect: handleToggleWakeWord },
+            { key: 'newvoice', label: 'New voice', hint: 'Try a different voice blend', icon: <AudioLines className="w-4 h-4" />, onSelect: () => handleSendMessage('new voice') },
+            { key: 'thought', label: 'Share a thought', hint: 'Hear what is on my mind', icon: <Sparkles className="w-4 h-4" />, onSelect: handleTriggerSpontaneous },
+            { key: 'skills', label: 'What I have learned', hint: `${identity.skills.length} skill${identity.skills.length === 1 ? '' : 's'}`, icon: <Brain className="w-4 h-4" />, onSelect: () => setIsSkillsDrawerOpen(true) },
+            { key: 'tasks', label: 'Background tasks', hint: activeTasks.length ? `${activeTasks.length} running` : 'Nothing running', icon: <ListChecks className="w-4 h-4" />, badge: activeTasks.length, onSelect: () => setIsTasksModalOpen(true) },
+            { key: 'profile', label: `About ${identity.name}`, hint: 'Personality and voice settings', icon: <UserRound className="w-4 h-4" />, onSelect: () => setIsIdentityCardOpen(true) },
+            { key: 'whatsnew', label: "What's new", hint: 'Latest updates', icon: <Gift className="w-4 h-4" />, onSelect: () => setWhatsNew(RELEASES.slice(0, 3)) },
+  ], [isMuted, isWakeWordActive, identity.name, identity.skills.length, activeTasks.length, toggleMute, handleToggleWakeWord, handleSendMessage, handleTriggerSpontaneous]);
 
   if (showOnboarding) {
     return <Onboarding identity={identity} brain={brain} onDone={handleOnboarded} />;
@@ -1126,7 +1148,6 @@ export default function App() {
           mood={mood}
           expression={expression}
           isSpeaking={isSpeaking}
-          mouthOpenness={mouthOpenness}
           isIngestingBook={isIngestingBook}
         />
       </main>
@@ -1138,23 +1159,8 @@ export default function App() {
           identity={identity}
           isProcessing={isProcessing}
           onSendMessage={handleSendMessage}
-          menuItems={[
-            { key: 'teach', label: 'Teach me', hint: 'Learn from a file, video or photo', icon: <BookOpen className="w-4 h-4" />, onSelect: () => setIsBookModalOpen(true) },
-            { key: 'scan', label: 'Scan', hint: 'Translate, identify or solve with the camera', icon: <ScanLine className="w-4 h-4" />, onSelect: () => setIsScanOpen(true) },
-            { key: 'languages', label: 'Languages', hint: 'Translate and learn, offline', icon: <Languages className="w-4 h-4" />, onSelect: () => setLanguagesOpen({}) },
-            { key: 'mute', label: isMuted ? 'Unmute voice' : 'Mute voice', hint: isMuted ? 'Hear replies out loud again' : 'Reply in text only', icon: isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />, active: isMuted, onSelect: toggleMute },
-            { key: 'handsfree', label: isWakeWordActive ? 'Stop hands-free' : 'Hands-free', hint: `Say "${identity.name}" to talk without tapping`, icon: <Ear className="w-4 h-4" />, active: isWakeWordActive, onSelect: handleToggleWakeWord },
-            { key: 'newvoice', label: 'New voice', hint: 'Try a different voice blend', icon: <AudioLines className="w-4 h-4" />, onSelect: () => handleSendMessage('new voice') },
-            { key: 'thought', label: 'Share a thought', hint: 'Hear what is on my mind', icon: <Sparkles className="w-4 h-4" />, onSelect: handleTriggerSpontaneous },
-            { key: 'skills', label: 'What I have learned', hint: `${identity.skills.length} skill${identity.skills.length === 1 ? '' : 's'}`, icon: <Brain className="w-4 h-4" />, onSelect: () => setIsSkillsDrawerOpen(true) },
-            { key: 'tasks', label: 'Background tasks', hint: activeTasks.length ? `${activeTasks.length} running` : 'Nothing running', icon: <ListChecks className="w-4 h-4" />, badge: activeTasks.length, onSelect: () => setIsTasksModalOpen(true) },
-            { key: 'profile', label: `About ${identity.name}`, hint: 'Personality and voice settings', icon: <UserRound className="w-4 h-4" />, onSelect: () => setIsIdentityCardOpen(true) },
-            { key: 'whatsnew', label: "What's new", hint: 'Latest updates', icon: <Gift className="w-4 h-4" />, onSelect: () => setWhatsNew(RELEASES.slice(0, 3)) },
-          ]}
-          onStop={() => {
-            stopLocalReply();
-            speechService.stop();
-          }}
+          menuItems={menuItems}
+          onStop={handleStop}
         />
       </footer>
 
