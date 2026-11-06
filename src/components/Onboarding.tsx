@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { CompanionIdentity } from '../types';
 import { BrainState } from '../services/localBrain';
-import { updateUserProfile, UserProfile } from '../services/userProfile';
+import { loadUserProfile, updateUserProfile, UserProfile } from '../services/userProfile';
 import { LocaleSetup } from './LocaleSetup';
 import { saveLocale } from '../services/locale';
 
@@ -20,7 +20,7 @@ const CORE_FUNCTIONS: { title: string; text: string }[] = [
   { title: 'Speak and listen', text: 'I read replies aloud, and you can talk to me with the mic.' },
 ];
 
-type Step = 'locale' | 'hello' | 'functions' | 'about-you' | 'booting';
+type Step = 'locale' | 'hello' | 'functions' | 'about-you' | 'confirm-age' | 'booting';
 
 export function brainProgressLabel(brain: BrainState): string {
   const model = brain.model;
@@ -44,7 +44,9 @@ export function brainProgressLabel(brain: BrainState): string {
 
 export const Onboarding: React.FC<OnboardingProps> = ({ identity, brain, onDone }) => {
   const [step, setStep] = useState<Step>('locale');
-  const [age, setAge] = useState('');
+  // An age given before (it's permanent) can't be edited here either.
+  const [lockedAge] = useState<number | undefined>(() => loadUserProfile().age);
+  const [age, setAge] = useState(lockedAge ? String(lockedAge) : '');
   const [name, setName] = useState('');
   const [occupation, setOccupation] = useState('');
   const [interests, setInterests] = useState('');
@@ -52,14 +54,17 @@ export const Onboarding: React.FC<OnboardingProps> = ({ identity, brain, onDone 
   const [replyStyle, setReplyStyle] = useState<UserProfile['replyStyle']>('balanced');
   const color = identity.preferences.themeAuraHex || '#38bdf8';
 
+  const parsedAge = (() => {
+    const n = parseInt(age, 10);
+    return n >= 5 && n <= 110 ? n : undefined;
+  })();
+  const ageInvalid = age.trim() !== '' && !parsedAge;
+
   const finish = () => {
     const profile = updateUserProfile({
       name: name.trim() || undefined,
       occupation: occupation.trim() || undefined,
-      age: (() => {
-        const n = parseInt(age, 10);
-        return n >= 5 && n <= 110 ? n : undefined;
-      })(),
+      age: lockedAge ?? parsedAge,
       interests: interests.trim() || undefined,
       goals: goals.trim() || undefined,
       replyStyle,
@@ -146,7 +151,10 @@ export const Onboarding: React.FC<OnboardingProps> = ({ identity, brain, onDone 
             className="flex-1 flex flex-col gap-4"
             onSubmit={(e) => {
               e.preventDefault();
-              finish();
+              if (ageInvalid) return;
+              // A new age is permanent, so the user confirms it first.
+              if (parsedAge && !lockedAge) setStep('confirm-age');
+              else finish();
             }}
           >
             <h1 className="text-xl font-bold">Now tell me about you</h1>
@@ -158,13 +166,27 @@ export const Onboarding: React.FC<OnboardingProps> = ({ identity, brain, onDone 
             <label className="space-y-1.5 block">
               <span className="text-sm text-slate-300">How old are you?</span>
               <input
-                className={input}
+                className={`${input} ${lockedAge ? 'opacity-60 cursor-not-allowed' : ''}`}
                 value={age}
                 onChange={(e) => setAge(e.target.value.replace(/[^0-9]/g, '').slice(0, 3))}
                 placeholder="e.g. 24"
                 inputMode="numeric"
+                readOnly={!!lockedAge}
+                aria-describedby="age-lock-note"
               />
-              <span className="text-[11px] text-slate-500">I'll be about your age, so it feels like talking to a friend.</span>
+              <span className="text-[11px] text-slate-500 block">I'll be about your age, so it feels like talking to a friend.</span>
+              <span
+                id="age-lock-note"
+                className="flex items-start gap-2 text-xs leading-snug text-amber-200 bg-amber-500/10 border border-amber-500/40 rounded-lg px-2.5 py-2"
+              >
+                <span aria-hidden="true">🔒</span>
+                <span>
+                  {lockedAge
+                    ? `Your age is locked at ${lockedAge}. It can't be changed.`
+                    : "Heads up: once you enter your age, it's permanent. You won't be able to change it later, so make sure it's right. You can leave it blank, but if you tell me your age later in chat, it locks then too."}
+                </span>
+              </span>
+              {ageInvalid && <span className="text-xs text-red-400 block">Please enter an age between 5 and 110, or leave it blank.</span>}
             </label>
             <label className="space-y-1.5 block">
               <span className="text-sm text-slate-300">What do you do?</span>
@@ -202,6 +224,36 @@ export const Onboarding: React.FC<OnboardingProps> = ({ identity, brain, onDone 
               </button>
             </div>
           </form>
+        )}
+
+        {step === 'confirm-age' && parsedAge && (
+          <div className="flex-1 flex flex-col gap-4" role="alertdialog" aria-labelledby="confirm-age-title">
+            <h1 id="confirm-age-title" className="text-xl font-bold">
+              Lock in your age?
+            </h1>
+            <div className="p-4 rounded-xl bg-slate-900/60 border border-amber-500/40 text-center">
+              <div className="text-sm text-slate-400">You're</div>
+              <div className="text-4xl font-bold my-1" style={{ color }}>
+                {parsedAge}
+              </div>
+              <div className="text-sm text-slate-400">years old</div>
+            </div>
+            <p className="text-slate-300 leading-relaxed">
+              This is permanent. Once you confirm, your age can't be changed or removed, and I'll settle on an age close to
+              yours. Please double-check it.
+            </p>
+            <div className="mt-auto pt-4 space-y-2">
+              <button className={primaryBtn} style={{ backgroundColor: color }} onClick={finish}>
+                Yes, I'm {parsedAge}. Lock it in
+              </button>
+              <button
+                className="w-full py-3 rounded-xl font-semibold text-slate-300 border border-slate-700 bg-slate-900/60 active:scale-[0.98] transition"
+                onClick={() => setStep('about-you')}
+              >
+                Go back and edit
+              </button>
+            </div>
+          </div>
         )}
 
         {step === 'booting' && (

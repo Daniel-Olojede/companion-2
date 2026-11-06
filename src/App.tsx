@@ -186,7 +186,7 @@ export default function App() {
       const unique = await ensureUniqueCompanion(current, !isOnboarded());
       if (!cancelled && unique) handleUpdateIdentityRef.current(unique);
     };
-    const timer = setTimeout(check, 3000);
+    const timer = setTimeout(check, isOnboarded() ? 3000 : 0);
     window.addEventListener('online', check);
     return () => {
       cancelled = true;
@@ -383,7 +383,7 @@ export default function App() {
         }
         const fresh = generatePersona(ownGender, identity.persona?.age);
         const persona = identity.persona
-          ? { ...identity.persona, accent: fresh.accent, voice: fresh.voice, registered: false }
+          ? { ...identity.persona, accent: fresh.accent, voice: fresh.voice, registered: false, uniqueChecked: false }
           : fresh;
         const updated = { ...identity, persona };
         handleUpdateIdentity(updated);

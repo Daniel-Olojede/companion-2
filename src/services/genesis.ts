@@ -246,7 +246,42 @@ export function generatePersona(gender?: 'female' | 'male', userAge?: number): C
   };
 }
 
-export function pickName(gender: 'female' | 'male', avoid?: string): string {
+const NAME_STARTS = [
+  'Ka', 'Ma', 'Ta', 'Sa', 'Ra', 'Le', 'Ne', 'Da', 'Ve', 'Zo', 'Lu', 'Mi', 'Be', 'Ca', 'Fa', 'Ga', 'Ha', 'Ja', 'Pa',
+  'Ro', 'Si', 'Te', 'Wa', 'Ya', 'Xa', 'Bri', 'Cla', 'Dre', 'Fla', 'Gri', 'Kre', 'Pre', 'Sta', 'Tri', 'Vo', 'El',
+  'Am', 'Is', 'Or', 'Ul', 'Ar', 'Ny', 'Sol', 'Mor', 'Tal', 'Ken', 'Jo', 'Na', 'Ri', 'Ze', 'Ob', 'Ade', 'Chi', 'Ife',
+];
+const NAME_MIDDLES = ['l', 'r', 'n', 'v', 'th', 's', 'm', 'd', 'k', 'lin', 'ren', 'sa', 'ri', 'to', 'na', 'mi', 'ze', 'lo', 'be', 'ka'];
+const FEMALE_ENDINGS = ['a', 'ia', 'elle', 'ina', 'ara', 'ie', 'ette', 'ys', 'ra', 'iya', 'ena', 'isa'];
+const MALE_ENDINGS = ['o', 'an', 'en', 'ius', 'ar', 'on', 'ek', 'is', 'el', 'ash', 'or', 'im'];
+
+/**
+ * Makes up a brand-new name from syllables (millions of combinations), so
+ * companions still get unique names after the hand-picked lists run out.
+ */
+export function inventName(gender: 'female' | 'male', syllables: 2 | 3 = 2): string {
+  const end = pick(gender === 'female' ? FEMALE_ENDINGS : MALE_ENDINGS);
+  const middle = syllables === 3 ? pick(NAME_MIDDLES) + pick(NAME_MIDDLES) : pick(NAME_MIDDLES);
+  const vowel = (c: string) => 'aeiouy'.includes(c);
+  // Joins syllables smoothly: a vowel between two consonants, one vowel where two meet.
+  const join = (a: string, b: string) => {
+    const x = a[a.length - 1];
+    const y = b[0];
+    if (!vowel(x) && !vowel(y)) return a + pick(['a', 'e', 'i', 'o']) + b;
+    if (vowel(x) && vowel(y)) return a.slice(0, -1) + b;
+    return a + b;
+  };
+  let raw = join(join(pick(NAME_STARTS), middle), end).toLowerCase();
+  raw = raw.replace(/([a-z])\1+/g, '$1');
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+/**
+ * A random name for the companion. Early attempts use the hand-picked lists;
+ * later ones (after the server said a name was taken) invent new names.
+ */
+export function pickName(gender: 'female' | 'male', avoid?: string, attempt = 0): string {
+  if (attempt >= 2) return inventName(gender, attempt >= 6 ? 3 : 2);
   const pool = gender === 'female' ? FEMALE_NAMES : MALE_NAMES;
   let name = pick(pool);
   for (let i = 0; i < 5 && name === avoid; i++) name = pick(pool);
@@ -274,12 +309,42 @@ export function companionFingerprint(identity: Pick<CompanionIdentity, 'name' | 
     .toLowerCase();
 }
 
+/**
+ * The companion's personality, normalised. The server makes sure no two
+ * users' companions share one.
+ */
+export function personalityKey(identity: Pick<CompanionIdentity, 'archetype' | 'persona'>): string {
+  const p = identity.persona;
+  return [identity.archetype, p ? [...p.traits].sort().join('+') : '', p?.humor || '', p?.speakingStyle || ''].join('|').toLowerCase();
+}
+
+/** Gives the companion a new random name (same gender). */
+export function rerollName(identity: CompanionIdentity, attempt = 0): CompanionIdentity {
+  const gender = identity.persona?.gender || (Math.random() < 0.5 ? 'female' : 'male');
+  return { ...identity, name: pickName(gender, identity.name, attempt) };
+}
+
+/** Gives the companion a new random personality, keeping its name, voice and looks. */
+export function rerollPersonality(identity: CompanionIdentity): CompanionIdentity {
+  if (!identity.persona) return rerollIdentity(identity);
+  const fresh = generatePersona(identity.persona.gender, identity.persona.age);
+  const persona = {
+    ...identity.persona,
+    traits: fresh.traits,
+    humor: fresh.humor,
+    speakingStyle: fresh.speakingStyle,
+    quirks: fresh.quirks,
+    catchphrase: fresh.catchphrase,
+  };
+  return { ...identity, archetype: pick(ARCHETYPE_LABELS), toneDescription: toneFor(persona), persona };
+}
+
 /** Re-rolls the parts that make a companion unique (name, voice, personality). Keeps memories and skills. */
-export function rerollIdentity(identity: CompanionIdentity): CompanionIdentity {
+export function rerollIdentity(identity: CompanionIdentity, attempt = 0): CompanionIdentity {
   const persona = generatePersona(undefined, identity.persona?.age);
   return {
     ...identity,
-    name: pickName(persona.gender, identity.name),
+    name: pickName(persona.gender, identity.name, attempt),
     archetype: pick(ARCHETYPE_LABELS),
     toneDescription: toneFor(persona),
     persona,
