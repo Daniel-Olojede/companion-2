@@ -1,15 +1,23 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { CurrentInteraction, CompanionIdentity } from '../types';
-import { ArrowUp, Mic, MicOff, Plus, Square, ScanLine, Languages } from 'lucide-react';
+import { ArrowUp, Mic, MicOff, Plus, Square, X } from 'lucide-react';
+
+export interface PlusMenuItem {
+  key: string;
+  label: string;
+  hint?: string;
+  icon: React.ReactNode;
+  onSelect: () => void;
+  active?: boolean;
+  badge?: number;
+}
 
 interface InteractionStreamProps {
   currentInteraction: CurrentInteraction | null;
   identity: CompanionIdentity;
   isProcessing: boolean;
   onSendMessage: (text: string) => void;
-  onAttach?: () => void;
-  onScan?: () => void;
-  onLanguages?: () => void;
+  menuItems?: PlusMenuItem[];
   onStop?: () => void;
 }
 
@@ -18,11 +26,27 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
   identity,
   isProcessing,
   onSendMessage,
-  onAttach,
-  onScan,
-  onLanguages,
+  menuItems = [],
   onStop,
 }) => {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  // Close the + menu when tapping outside it or pressing Escape.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false);
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
+  const badgeTotal = menuItems.reduce((n, i) => n + (i.badge || 0), 0);
   const [inputText, setInputText] = useState('');
   const [isListening, setIsListening] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -95,7 +119,11 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
   const primaryColor = identity.preferences.themeAuraHex || '#38bdf8';
 
   return (
-    <div className="relative w-full max-w-2xl mx-auto px-4 pb-4 sm:pb-6 z-20 flex flex-col gap-3">
+    <div
+      className="relative w-full max-w-2xl mx-auto px-4 z-20 flex flex-col gap-3"
+      // Leave room at the bottom so the hosting badge never covers the message bar.
+      style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 64px)' }}
+    >
       {/* Living Dialogue Manifestation */}
       <div className="min-h-[90px] flex flex-col justify-end">
         {currentInteraction?.lifecycleNotice && (
@@ -155,38 +183,54 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
         onSubmit={handleSubmit}
         className="relative flex items-center rounded-2xl bg-slate-950/60 border border-slate-800/70 focus-within:border-cyan-500/50 backdrop-blur-lg px-3 py-1.5 transition shadow-lg shadow-black/40"
       >
-        {onAttach && (
-          <button
-            type="button"
-            onClick={onAttach}
-            aria-label="Teach me from a file"
-            title="Teach me from a file, video or photo"
-            className="p-1.5 mr-1 rounded-lg text-slate-400 hover:text-white shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-          </button>
-        )}
-        {onScan && (
-          <button
-            type="button"
-            onClick={onScan}
-            aria-label="Scan with the camera"
-            title="Scan: translate, identify or solve what the camera sees"
-            className="p-1.5 mr-1 rounded-lg text-slate-400 hover:text-white shrink-0"
-          >
-            <ScanLine className="w-4 h-4" />
-          </button>
-        )}
-        {onLanguages && (
-          <button
-            type="button"
-            onClick={onLanguages}
-            aria-label="Languages"
-            title="Translate and learn languages, offline"
-            className="p-1.5 mr-1 rounded-lg text-slate-400 hover:text-white shrink-0"
-          >
-            <Languages className="w-4 h-4" />
-          </button>
+        {menuItems.length > 0 && (
+          <div ref={menuRef} className="relative shrink-0 mr-1">
+            <button
+              type="button"
+              onClick={() => setMenuOpen((o) => !o)}
+              aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              className={`relative p-1.5 rounded-lg transition ${menuOpen ? 'text-white bg-slate-800/80' : 'text-slate-400 hover:text-white'}`}
+            >
+              {menuOpen ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              {!menuOpen && badgeTotal > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-cyan-400 text-slate-950 text-[9px] font-bold leading-[14px] text-center">
+                  {badgeTotal}
+                </span>
+              )}
+            </button>
+            {menuOpen && (
+              <div
+                role="menu"
+                className="absolute bottom-full left-0 mb-3 w-[min(19rem,calc(100vw-2rem))] max-h-[60vh] overflow-y-auto rounded-2xl bg-slate-950/95 border border-slate-800 shadow-2xl shadow-black/60 backdrop-blur-xl p-1.5 z-40"
+              >
+                {menuItems.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      item.onSelect();
+                    }}
+                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left hover:bg-slate-900 active:bg-slate-800 transition"
+                  >
+                    <span className={`w-8 h-8 shrink-0 rounded-lg flex items-center justify-center ${item.active ? 'bg-cyan-500/20 text-cyan-300' : 'bg-slate-900 text-slate-300'}`}>
+                      {item.icon}
+                    </span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-sm text-slate-100">{item.label}</span>
+                      {item.hint && <span className="block text-[11px] text-slate-500 truncate">{item.hint}</span>}
+                    </span>
+                    {!!item.badge && (
+                      <span className="px-1.5 rounded-full bg-cyan-400 text-slate-950 text-[10px] font-bold">{item.badge}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         )}
         <input
           ref={inputRef}

@@ -20,6 +20,8 @@ interface AutonomousHUDProps {
   onTriggerSpontaneousThought: () => void;
   onUpdateIdentity?: (updated: CompanionIdentity) => void;
   activeBackgroundTaskCount?: number;
+  identityCardOpen?: boolean;
+  onIdentityCardChange?: (open: boolean) => void;
 }
 
 export const AutonomousHUD: React.FC<AutonomousHUDProps> = ({
@@ -36,8 +38,15 @@ export const AutonomousHUD: React.FC<AutonomousHUDProps> = ({
   onTriggerSpontaneousThought,
   onUpdateIdentity,
   activeBackgroundTaskCount = 0,
+  identityCardOpen,
+  onIdentityCardChange,
 }) => {
-  const [showIdentityCard, setShowIdentityCard] = useState(false);
+  const [localCardOpen, setLocalCardOpen] = useState(false);
+  const showIdentityCard = identityCardOpen ?? localCardOpen;
+  const setShowIdentityCard = (open: boolean) => {
+    setLocalCardOpen(open);
+    onIdentityCardChange?.(open);
+  };
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [isDataOn, setIsDataOn] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : false
@@ -281,7 +290,7 @@ export const AutonomousHUD: React.FC<AutonomousHUDProps> = ({
                 <span className="text-slate-500 block text-[10px] uppercase font-bold tracking-wider mb-1">Capabilities</span>
                 <div className="space-y-1.5 text-[11px] text-slate-300">
                   <div>✦ Just talk to me. Ask &ldquo;what can you do?&rdquo; any time.</div>
-                  <div>✦ Tap the + in the message bar to teach me from a file, video or photo.</div>
+                  <div>✦ Tap the + in the message bar for everything: files, scanning, languages, voice, hands-free and more.</div>
                   <div>✦ Say &ldquo;mute&rdquo; / &ldquo;unmute&rdquo;, or &ldquo;listen for my name&rdquo; for hands-free.</div>
                   <div>✦ Reminders, timers, notes, to-do list, journal, calculator and conversions all work offline.</div>
                   <div>✦ Phone control: &ldquo;turn on the torch&rdquo;, &ldquo;vibrate&rdquo;, &ldquo;keep the screen on&rdquo;, &ldquo;battery&rdquo;, &ldquo;call Mum&rdquo;, &ldquo;navigate to…&rdquo;.</div>
