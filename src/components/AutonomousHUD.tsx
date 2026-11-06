@@ -18,6 +18,7 @@ interface AutonomousHUDProps {
   onTriggerSpontaneousThought: () => void;
   onUpdateIdentity?: (updated: CompanionIdentity) => void;
   activeBackgroundTaskCount?: number;
+  onReplayIntro?: () => void;
 }
 
 export const AutonomousHUD: React.FC<AutonomousHUDProps> = ({
@@ -34,6 +35,7 @@ export const AutonomousHUD: React.FC<AutonomousHUDProps> = ({
   onTriggerSpontaneousThought,
   onUpdateIdentity,
   activeBackgroundTaskCount = 0,
+  onReplayIntro,
 }) => {
   const [showIdentityCard, setShowIdentityCard] = useState(false);
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -265,7 +267,20 @@ export const AutonomousHUD: React.FC<AutonomousHUDProps> = ({
               </div>
             </div>
 
-            <div className="mt-4 pt-3 border-t border-slate-800/60 flex justify-end">
+            <div className="mt-4 pt-3 border-t border-slate-800/60 flex justify-between gap-2">
+              {onReplayIntro ? (
+                <button
+                  onClick={() => {
+                    setShowIdentityCard(false);
+                    onReplayIntro();
+                  }}
+                  className="px-3 py-1.5 rounded-lg text-xs font-mono text-cyan-300 hover:text-white bg-slate-900 border border-slate-800 transition"
+                >
+                  Replay intro
+                </button>
+              ) : (
+                <span />
+              )}
               <button
                 onClick={() => setShowIdentityCard(false)}
                 className="px-3 py-1.5 rounded-lg text-xs font-mono text-slate-400 hover:text-white bg-slate-900 border border-slate-800 transition"

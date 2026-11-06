@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CompanionIdentity } from '../types';
 import { BrainState } from '../services/localBrain';
-import { updateUserProfile, UserProfile } from '../services/userProfile';
+import { loadUserProfile, updateUserProfile, UserProfile } from '../services/userProfile';
 
 interface OnboardingProps {
   identity: CompanionIdentity;
@@ -43,12 +43,14 @@ export function brainProgressLabel(brain: BrainState): string {
 }
 
 export const Onboarding: React.FC<OnboardingProps> = ({ identity, brain, onDone }) => {
+  // Pre-fill with anything already known, so replaying the intro never loses answers.
+  const [saved] = useState(() => loadUserProfile());
   const [step, setStep] = useState<Step>('hello');
-  const [name, setName] = useState('');
-  const [occupation, setOccupation] = useState('');
-  const [interests, setInterests] = useState('');
-  const [goals, setGoals] = useState('');
-  const [replyStyle, setReplyStyle] = useState<UserProfile['replyStyle']>('balanced');
+  const [name, setName] = useState(saved.name || '');
+  const [occupation, setOccupation] = useState(saved.occupation || '');
+  const [interests, setInterests] = useState(saved.interests || '');
+  const [goals, setGoals] = useState(saved.goals || '');
+  const [replyStyle, setReplyStyle] = useState<UserProfile['replyStyle']>(saved.replyStyle || 'balanced');
   const color = identity.preferences.themeAuraHex || '#38bdf8';
   const doneRef = useRef(false);
   const profileRef = useRef<UserProfile | null>(null);
