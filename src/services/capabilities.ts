@@ -9,7 +9,12 @@ export const OFFLINE_CAPABILITIES = [
   'Learn from almost any file you give me: PDF, Word, PowerPoint, Excel, OpenDocument, EPUB, HTML, RTF, Markdown, CSV, JSON, code and other text files, subtitles, plus videos and audio (I transcribe the speech on-device) and images (I describe what I see).',
   'Remember everything I learn in an on-device library and answer questions from it, pointing to the page, chapter or timestamp it came from.',
   'Summarise anything you have given me: just ask "summarise <title>".',
-  'Reason through maths and logic problems step by step, explain concepts, translate, write study notes and teach language phrases (with my on-device brain).',
+  'Scan things with the camera (the scan button in the message bar): translate a sign or menu, tell you what something is, read the text out, or solve the question on a page.',
+  'Translate between 40+ languages on this device, including Yoruba, Igbo, Hausa and Swahili (each language saves itself the first time you use it online), and give language lessons. Say "languages" to open the translator.',
+  'Solve maths, physics and chemistry step by step: equations, simultaneous equations, derivatives, integrals, statistics, physics word problems, molar mass, balancing equations, moles and pH.',
+  'Write essays, letters, speeches and stories paragraph by paragraph ("write an argumentative essay on social media").',
+  'Explain concepts, write study notes and reason through problems with my on-device brain.',
+  'Update myself automatically when new features come out, and tell you what changed (ask "what\'s new?").',
   'Speak my replies aloud with your device voices and listen for my name hands-free.',
   'Be your personal assistant: reminders and timers ("remind me in 20 minutes to…"), a to-do list, notes, a journal, a calculator, unit conversions, the time and date.',
   'Remember things about you automatically as we talk (your name, people in your life, plans, likes and dislikes) and use them to tailor my answers. Ask "what do you know about me?" to see it, or "forget that…" to remove something.',
@@ -18,7 +23,6 @@ export const OFFLINE_CAPABILITIES = [
 export const ONLINE_ONLY_CAPABILITIES = [
   'Search the live web for new information.',
   'Give more detailed, more accurate answers using my larger cloud brain.',
-  'Read the text inside photos and scanned images (offline I can only give a short caption).',
 ];
 
 export function capabilitiesSummary(name: string): string {

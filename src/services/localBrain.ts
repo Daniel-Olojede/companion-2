@@ -388,6 +388,44 @@ export async function generateLocalReply(
   });
 }
 
+/**
+ * Runs the brain with custom instructions (used for essays and other long
+ * writing). Streams the growing text to onToken.
+ */
+export async function generateWithBrain(
+  messages: { role: string; content: string }[],
+  maxNewTokens: number,
+  onToken?: (partial: string) => void
+): Promise<string> {
+  if (!isBrainReady()) {
+    if (state.status === 'sleeping' || state.status === 'loading') await prepareBrain();
+    else throw new Error('Brain not ready');
+  }
+  let acc = '';
+  let lastEmit = 0;
+  return new Promise<string>((resolve, reject) => {
+    const id = ++msgId;
+    pending.set(id, {
+      resolve: (t) => resolve(t || acc),
+      reject,
+      onToken: (t) => {
+        acc += t;
+        const now = Date.now();
+        if (now - lastEmit > 160) {
+          lastEmit = now;
+          onToken?.(acc);
+        }
+      },
+    });
+    getWorker().postMessage({ type: 'generate', id, messages, maxNewTokens });
+  });
+}
+
+/** True when the brain is on the device (ready, loading or asleep), so it can be used offline. */
+export function isBrainAvailable(): boolean {
+  return state.status === 'ready' || state.status === 'sleeping' || state.status === 'loading';
+}
+
 export function stopLocalReply(): void {
   worker?.postMessage({ type: 'stop' });
 }

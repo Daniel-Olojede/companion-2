@@ -2,6 +2,7 @@
  * Universal Translation Service with Dual-Core
  * (Online Gemini Grounded Translation + 100% Offline Multi-Language Travel Engine)
  */
+import { LANGUAGES, translateOffline } from './offlineTranslator';
 
 export interface TranslationResult {
   translatedText: string;
@@ -125,9 +126,11 @@ const OFFLINE_TRAVEL_LEXICON: Record<string, Record<string, { trans: string; pho
 export async function translateText(
   text: string,
   targetLanguage: string = 'Spanish',
-  sourceLanguage: string = 'Auto-detect'
+  sourceLanguage: string = 'Auto-detect',
+  onProgress?: (stage: string) => void
 ): Promise<TranslationResult> {
   const clean = text.trim();
+  let offlineError = '';
 
   // 1. Try Online server route if internet/data is active
   if (typeof navigator !== 'undefined' && navigator.onLine) {
@@ -161,7 +164,23 @@ export async function translateText(
     }
   }
 
-  // 2. 100% Offline Lexicon & Fuzzy Matcher
+  // 2. Offline neural translation (language packs saved on the phone).
+  try {
+    const out = await translateOffline(clean, targetLanguage, sourceLanguage === 'Auto-detect' ? undefined : sourceLanguage, onProgress);
+    if (out.text.trim()) {
+      return {
+        translatedText: out.text,
+        detectedSourceLanguage: LANGUAGES[out.from]?.name || out.from,
+        phonetics: '',
+        travelTip: `Translated on this phone from ${LANGUAGES[out.from]?.name || out.from}, no internet needed.`,
+        isOfflineFallback: true,
+      };
+    }
+  } catch (err: any) {
+    offlineError = err?.message || '';
+  }
+
+  // 3. Built-in phrasebook for common travel phrases.
   const langKey = targetLanguage.toLowerCase().replace(/[^a-z]/g, '');
   const lexicon = OFFLINE_TRAVEL_LEXICON[langKey];
   const query = clean.toLowerCase().replace(/[?!.,]/g, '').trim();
@@ -193,12 +212,12 @@ export async function translateText(
     }
   }
 
-  // 3. Fallback for unlisted phrase in offline mode
+  // 4. Nothing available offline for this language yet.
   return {
-    translatedText: `[${targetLanguage}]: ${clean}`,
+    translatedText: offlineError || `I can't translate that into ${targetLanguage} offline yet.`,
     detectedSourceLanguage: sourceLanguage,
     phonetics: '',
-    travelTip: `Offline translation active. Connect to cellular or Wi-Fi data for live Google translation.`,
+    travelTip: offlineError ? '' : 'Say "languages" to see which languages work offline.',
     isOfflineFallback: true,
   };
 }

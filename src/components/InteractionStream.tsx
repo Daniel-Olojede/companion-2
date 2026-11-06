@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { CurrentInteraction, CompanionIdentity } from '../types';
-import { ArrowUp, Mic, MicOff, Plus, Square } from 'lucide-react';
+import { ArrowUp, Mic, MicOff, Plus, Square, ScanLine, Languages } from 'lucide-react';
 
 interface InteractionStreamProps {
   currentInteraction: CurrentInteraction | null;
@@ -8,6 +8,8 @@ interface InteractionStreamProps {
   isProcessing: boolean;
   onSendMessage: (text: string) => void;
   onAttach?: () => void;
+  onScan?: () => void;
+  onLanguages?: () => void;
   onStop?: () => void;
 }
 
@@ -17,6 +19,8 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
   isProcessing,
   onSendMessage,
   onAttach,
+  onScan,
+  onLanguages,
   onStop,
 }) => {
   const [inputText, setInputText] = useState('');
@@ -160,6 +164,28 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
             className="p-1.5 mr-1 rounded-lg text-slate-400 hover:text-white shrink-0"
           >
             <Plus className="w-4 h-4" />
+          </button>
+        )}
+        {onScan && (
+          <button
+            type="button"
+            onClick={onScan}
+            aria-label="Scan with the camera"
+            title="Scan: translate, identify or solve what the camera sees"
+            className="p-1.5 mr-1 rounded-lg text-slate-400 hover:text-white shrink-0"
+          >
+            <ScanLine className="w-4 h-4" />
+          </button>
+        )}
+        {onLanguages && (
+          <button
+            type="button"
+            onClick={onLanguages}
+            aria-label="Languages"
+            title="Translate and learn languages, offline"
+            className="p-1.5 mr-1 rounded-lg text-slate-400 hover:text-white shrink-0"
+          >
+            <Languages className="w-4 h-4" />
           </button>
         )}
         <input

@@ -12,5 +12,28 @@ import '@fontsource/jetbrains-mono/latin-400-italic.css';
 import '@fontsource/jetbrains-mono/latin-600.css';
 import '@fontsource/jetbrains-mono/latin-700.css';
 import './index.css';
+import { registerSW } from 'virtual:pwa-register';
+
+// Keep every installed copy up to date: check for a new version on launch,
+// whenever the app comes back to the screen, and every 30 minutes. New
+// versions install in the background and the app reloads to use them; the
+// "What's new" screen then explains what changed.
+const updateSW = registerSW({
+  immediate: true,
+  onNeedRefresh() {
+    updateSW(true);
+  },
+  onRegisteredSW(_url, reg) {
+    if (!reg) return;
+    const check = () => {
+      if (navigator.onLine) reg.update().catch(() => {});
+    };
+    setInterval(check, 30 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') check();
+    });
+    window.addEventListener('online', check);
+  },
+});
 
 createRoot(document.getElementById('root')!).render(<App />);
