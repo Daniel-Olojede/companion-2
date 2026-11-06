@@ -275,7 +275,7 @@ const CompanionFaceInner: React.FC<CompanionFaceProps> = ({
       onMouseLeave={() => setIsHovered(false)}
       onTouchStart={() => setIsHovered(true)}
       onTouchEnd={() => setIsHovered(false)}
-      className="relative w-full flex-1 min-h-[380px] max-h-[74vh] flex flex-col items-center justify-center select-none overflow-hidden cursor-crosshair"
+      className="relative w-full flex-1 min-h-0 max-h-[74vh] flex flex-col items-center justify-center select-none overflow-hidden cursor-crosshair"
     >
       {/* Ethereal Aura Breathing */}
       <div
@@ -292,7 +292,7 @@ const CompanionFaceInner: React.FC<CompanionFaceProps> = ({
       </div>
 
       {/* Main Minimalist Futuristic Face (gently floats while idle) */}
-      <div className="relative w-full max-w-[500px] aspect-[4/3] z-10 face-enter">
+      <div className="relative w-full max-w-[500px] aspect-[4/3] max-h-full min-h-0 z-10 face-enter transition-[max-height] duration-300">
       <div
         className="w-full h-full flex items-center justify-center"
         style={{
