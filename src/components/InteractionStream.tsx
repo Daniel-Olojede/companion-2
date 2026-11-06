@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { speechTag } from '../services/locale';
 import { CurrentInteraction, CompanionIdentity } from '../types';
 import { ArrowUp, Mic, MicOff, Plus, Square } from 'lucide-react';
 
@@ -77,7 +78,7 @@ const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
         const recognition = new SpeechRecognition();
         recognition.continuous = false;
         recognition.interimResults = false;
-        recognition.lang = 'en-US';
+        recognition.lang = speechTag();
 
         recognition.onresult = (event: any) => {
           const transcript = event.results[0][0].transcript;
@@ -103,6 +104,8 @@ const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
       setIsListening(false);
     } else {
       try {
+        // Listen in the user's chosen language (it may have changed since the mic was set up).
+        recognitionRef.current.lang = speechTag();
         recognitionRef.current.start();
         setIsListening(true);
       } catch {

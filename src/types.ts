@@ -19,7 +19,14 @@ export interface PersonaVoice {
 
 /** Everything that makes one user's companion different from everyone else's. */
 export interface CompanionPersona {
+  /** Chosen by the companion itself at creation, never from the user. */
   gender: 'female' | 'male';
+  /** Broad race the companion chose for itself, e.g. "Black". Never from the user. */
+  race?: string;
+  /** More specific background, e.g. "Ghanaian". */
+  heritage?: string;
+  /** Kept close to the user's own age once the companion knows it. */
+  age?: number;
   accent: 'american' | 'british';
   voice: PersonaVoice;
   /** Three or four core traits, e.g. ["warm", "sarcastic", "curious"]. */

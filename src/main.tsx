@@ -13,6 +13,10 @@ import '@fontsource/jetbrains-mono/latin-600.css';
 import '@fontsource/jetbrains-mono/latin-700.css';
 import './index.css';
 import { registerSW } from 'virtual:pwa-register';
+import { installLocaleDefaults } from './services/locale';
+
+// Dates and times everywhere follow the user's chosen country and language.
+installLocaleDefaults();
 
 // Keep every installed copy up to date: check for a new version on launch,
 // whenever the app comes back to the screen, and every 30 minutes. New

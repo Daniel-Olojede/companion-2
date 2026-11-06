@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { CompanionIdentity } from '../types';
 import { BrainState } from '../services/localBrain';
 import { updateUserProfile, UserProfile } from '../services/userProfile';
+import { LocaleSetup } from './LocaleSetup';
+import { saveLocale } from '../services/locale';
 
 interface OnboardingProps {
   identity: CompanionIdentity;
@@ -18,7 +20,7 @@ const CORE_FUNCTIONS: { title: string; text: string }[] = [
   { title: 'Speak and listen', text: 'I read replies aloud, and you can talk to me with the mic.' },
 ];
 
-type Step = 'hello' | 'functions' | 'about-you' | 'booting';
+type Step = 'locale' | 'hello' | 'functions' | 'about-you' | 'booting';
 
 export function brainProgressLabel(brain: BrainState): string {
   const model = brain.model;
@@ -41,7 +43,8 @@ export function brainProgressLabel(brain: BrainState): string {
 }
 
 export const Onboarding: React.FC<OnboardingProps> = ({ identity, brain, onDone }) => {
-  const [step, setStep] = useState<Step>('hello');
+  const [step, setStep] = useState<Step>('locale');
+  const [age, setAge] = useState('');
   const [name, setName] = useState('');
   const [occupation, setOccupation] = useState('');
   const [interests, setInterests] = useState('');
@@ -53,6 +56,10 @@ export const Onboarding: React.FC<OnboardingProps> = ({ identity, brain, onDone 
     const profile = updateUserProfile({
       name: name.trim() || undefined,
       occupation: occupation.trim() || undefined,
+      age: (() => {
+        const n = parseInt(age, 10);
+        return n >= 5 && n <= 110 ? n : undefined;
+      })(),
       interests: interests.trim() || undefined,
       goals: goals.trim() || undefined,
       replyStyle,
@@ -74,6 +81,16 @@ export const Onboarding: React.FC<OnboardingProps> = ({ identity, brain, onDone 
           <span className="font-mono text-sm tracking-[0.2em] uppercase font-semibold">{identity.name}</span>
         </div>
 
+        {step === 'locale' && (
+          <LocaleSetup
+            color={color}
+            onSave={(l) => {
+              saveLocale(l);
+              setStep('hello');
+            }}
+          />
+        )}
+
         {step === 'hello' && (
           <div className="flex-1 flex flex-col gap-4">
             <h1 className="text-2xl font-bold leading-tight">Hi, I'm {identity.name}.</h1>
@@ -82,6 +99,11 @@ export const Onboarding: React.FC<OnboardingProps> = ({ identity, brain, onDone 
               <span style={{ color }}>{identity.archetype}</span>
               {identity.toneDescription ? `, ${identity.toneDescription.charAt(0).toLowerCase()}${identity.toneDescription.slice(1)}` : ''}.
             </p>
+            {identity.persona?.heritage && (
+              <p className="text-slate-300 leading-relaxed">
+                I also chose who I am: I'm {identity.persona.gender === 'female' ? 'a woman' : 'a man'} with a {identity.persona.heritage} background.
+              </p>
+            )}
             <p className="text-slate-400 italic">&ldquo;{identity.preferences.philosophicalAxiom}&rdquo;</p>
             <p className="text-slate-300 leading-relaxed">
               I don't need the internet to think. Your conversations, files and notes never leave this device. I grow and
@@ -132,6 +154,17 @@ export const Onboarding: React.FC<OnboardingProps> = ({ identity, brain, onDone 
             <label className="space-y-1.5 block">
               <span className="text-sm text-slate-300">What should I call you?</span>
               <input className={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="given-name" />
+            </label>
+            <label className="space-y-1.5 block">
+              <span className="text-sm text-slate-300">How old are you?</span>
+              <input
+                className={input}
+                value={age}
+                onChange={(e) => setAge(e.target.value.replace(/[^0-9]/g, '').slice(0, 3))}
+                placeholder="e.g. 24"
+                inputMode="numeric"
+              />
+              <span className="text-[11px] text-slate-500">I'll be about your age, so it feels like talking to a friend.</span>
             </label>
             <label className="space-y-1.5 block">
               <span className="text-sm text-slate-300">What do you do?</span>

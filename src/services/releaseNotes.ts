@@ -14,6 +14,22 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: 9,
+    date: '2026-11-06',
+    title: 'Your time, your language',
+    features: [
+      {
+        name: 'Country and language',
+        detail: "Pick your country and language and I keep to your local time and talk to you in your language, including reminders, briefings and the mic. When you're offline I use a language pack saved on your phone.",
+        tryIt: 'Say "change my language"',
+      },
+      {
+        name: 'Who I am',
+        detail: "I chose my own gender and background, and I'm about your age, so it feels like talking to a friend. You can see it under About me.",
+      },
+    ],
+  },
+  {
     version: 8,
     date: '2026-11-06',
     title: 'I can organise your day now',

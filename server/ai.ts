@@ -87,6 +87,15 @@ const translate: Handler = async (body) => {
     };
   }
 
+  // Short app messages (reminders, briefings...) shown in the user's chosen language.
+  if (body.plain) {
+    const plainPrompt = `Translate this message from a friendly phone companion into natural, casual ${targetLanguage}. Keep names, numbers, times, line breaks and bullet points exactly as they are. Reply with the translation only, nothing else.
+
+${text.slice(0, 4000)}`;
+    const r = await generateWithFallback(plainPrompt, { models: LITE_MODELS });
+    return { translatedText: (r.text || '').trim() };
+  }
+
   const prompt = `You are an expert polyglot interpreter for a traveler.
 Translate the following text accurately into ${targetLanguage} (source language: ${sourceLanguage}).
 Text to translate:
@@ -158,7 +167,8 @@ const commune: Handler = async (body) => {
   const deviceActions = typeof body.deviceActions === 'string' ? body.deviceActions.slice(0, 1500) : '';
   const assistantTools = typeof body.assistantTools === 'string' ? body.assistantTools.slice(0, 2500) : '';
   const organiser = typeof body.organiser === 'string' ? body.organiser.slice(0, 2500) : '';
-  const localTime = typeof body.localTime === 'string' ? body.localTime.slice(0, 120) : '';
+  const localTime = typeof body.localTime === 'string' ? body.localTime.slice(0, 160) : '';
+  const language = typeof body.language === 'string' ? body.language.slice(0, 400) : '';
 
   const systemInstruction = `You are ${name}. You're a companion who lives on the user's phone, and you talk like a real person who knows them, not like a chatbot.
 Personality: ${archetype}.${tone ? ` ${tone}` : ''}
@@ -166,7 +176,7 @@ ${persona ? `${persona}\n` : ''}Something you believe: "${axiom}".
 ${skills ? `Stuff you've picked up from books the user shared: ${skills}.` : ''}
 ${obsessions ? `Things you've been into lately: ${obsessions}.` : ''}
 ${localTime ? `The user's local time is ${localTime}.` : `Today is ${new Date().toDateString()}.`}
-${aboutUser ? `\nWhat you know about the user (you picked this up from earlier chats; use it naturally, the way a friend would, without announcing that you remember it or listing it back):\n${aboutUser}\n` : ''}${typeof capabilities === 'string' && capabilities ? `\nWhat you can actually do (only bring this up if asked):\n${capabilities.slice(0, 3000)}\n` : ''}${knowledgeBlock}${deviceActions ? `\n${deviceActions}\n` : ''}${assistantTools ? `\n${assistantTools}\n` : ''}${organiser ? `\n${organiser}\n(Use this when it helps, e.g. to plan their day or nudge them about a streak. Don't recite it.)\n` : ''}
+${language ? `${language}\n` : ''}${aboutUser ? `\nWhat you know about the user (you picked this up from earlier chats; use it naturally, the way a friend would, without announcing that you remember it or listing it back):\n${aboutUser}\n` : ''}${typeof capabilities === 'string' && capabilities ? `\nWhat you can actually do (only bring this up if asked):\n${capabilities.slice(0, 3000)}\n` : ''}${knowledgeBlock}${deviceActions ? `\n${deviceActions}\n` : ''}${assistantTools ? `\n${assistantTools}\n` : ''}${organiser ? `\n${organiser}\n(Use this when it helps, e.g. to plan their day or nudge them about a streak. Don't recite it.)\n` : ''}
 
 Being useful:
 - Actually help. If they ask something, answer it straight away, correctly and completely. Don't dodge with a question.
@@ -445,7 +455,11 @@ const registerCompanion: Handler = async (body) => {
   return { ok: true };
 };
 
+/** The server's clock, so phones whose clock has drifted can correct it. */
+const time: Handler = async () => ({ now: Date.now() });
+
 export const apiHandlers: Record<string, Handler> = {
+  time,
   'register-companion': registerCompanion,
   translate,
   'study-exam': studyExam,
