@@ -40,15 +40,123 @@
   scrollbar-width: none;
 }
 
-/* Face aura breathing runs on the GPU instead of redrawing the app. */
+/* ---------- Motion system ----------
+   Everything below animates only transform / opacity (or SVG geometry) so it
+   runs on the GPU and never forces the app to redraw. */
+:root {
+  --ease-out-soft: cubic-bezier(.22, 1, .36, 1);
+  --ease-spring: cubic-bezier(.34, 1.4, .64, 1);
+}
+
+/* Face aura breathing */
 @keyframes auraPulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.05); }
+  0%, 100% { transform: scale(1); opacity: 0.85; }
+  50% { transform: scale(1.06); opacity: 1; }
 }
 .aura-pulse {
-  animation: auraPulse 5.2s ease-in-out infinite;
-  will-change: transform;
+  animation: auraPulse 6s ease-in-out infinite;
+  will-change: transform, opacity;
 }
+
+/* Gentle idle float of the face */
+@keyframes faceFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+.face-float {
+  animation: faceFloat 7s ease-in-out infinite;
+}
+
+/* Face fades and settles in on load */
+@keyframes faceEnter {
+  from { opacity: 0; filter: blur(6px); scale: 0.96; }
+  to { opacity: 1; filter: blur(0); scale: 1; }
+}
+.face-enter {
+  animation: faceEnter 900ms var(--ease-out-soft) both, faceFloat 7s ease-in-out 900ms infinite;
+}
+
+/* Slow shimmer on the face outline */
+@keyframes contourGlow {
+  0%, 100% { stroke-opacity: 0.18; }
+  50% { stroke-opacity: 0.34; }
+}
+.contour-glow {
+  animation: contourGlow 6s ease-in-out infinite;
+}
+
+/* Smoothly ease SVG geometry (pupil size, squint, mouth) where supported */
+.face-geo {
+  transition: r 400ms var(--ease-spring), ry 300ms var(--ease-out-soft);
+}
+.mouth-geo {
+  transition: cy 90ms linear, rx 90ms linear, ry 90ms linear, transform 90ms linear;
+}
+
+/* Chat bubbles glide up into place */
+@keyframes bubbleIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.bubble-in {
+  animation: bubbleIn 420ms var(--ease-out-soft) both;
+}
+.bubble-in-right { transform-origin: bottom right; }
+.bubble-in-left { transform-origin: bottom left; }
+
+/* Soft fade for notices */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.fade-in {
+  animation: fadeIn 500ms ease both;
+}
+
+/* + menu pops open from the button */
+@keyframes menuPop {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.menu-pop {
+  transform-origin: bottom left;
+  animation: menuPop 260ms var(--ease-out-soft) both;
+}
+@keyframes menuItemIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.menu-item-in {
+  animation: menuItemIn 300ms var(--ease-out-soft) both;
+}
+
+/* "Thinking" dots ripple in a wave */
+@keyframes dotWave {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+.dot-wave {
+  animation: dotWave 1.2s ease-in-out infinite;
+}
+
+/* Message bar glow when focused */
+.capsule {
+  transition: border-color 300ms ease, box-shadow 400ms var(--ease-out-soft), transform 300ms var(--ease-out-soft);
+}
+
+/* Listening ring around the mic */
+@keyframes listenRing {
+  0% { box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.45); }
+  100% { box-shadow: 0 0 0 10px rgba(248, 113, 113, 0); }
+}
+.listen-ring {
+  animation: listenRing 1.4s ease-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .aura-pulse { animation: none; }
+  .aura-pulse, .face-float, .face-enter, .contour-glow, .bubble-in, .fade-in,
+  .menu-pop, .menu-item-in, .dot-wave, .listen-ring {
+    animation: none !important;
+  }
+  .face-geo, .mouth-geo, .capsule { transition: none !important; }
 }
