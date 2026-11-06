@@ -39,3 +39,16 @@
 * {
   scrollbar-width: none;
 }
+
+/* Face aura breathing runs on the GPU instead of redrawing the app. */
+@keyframes auraPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+}
+.aura-pulse {
+  animation: auraPulse 5.2s ease-in-out infinite;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .aura-pulse { animation: none; }
+}

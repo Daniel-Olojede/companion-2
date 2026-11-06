@@ -21,7 +21,7 @@ interface InteractionStreamProps {
   onStop?: () => void;
 }
 
-export const InteractionStream: React.FC<InteractionStreamProps> = ({
+const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
   currentInteraction,
   identity,
   isProcessing,
@@ -134,7 +134,7 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
 
         {currentInteraction?.userUtterance && (
           <div className="flex justify-end mb-2 transition-all duration-300">
-            <div className="max-w-[85%] sm:max-w-[75%] px-3.5 py-2 rounded-2xl bg-slate-900/60 border border-slate-800/60 text-slate-300 text-xs sm:text-sm backdrop-blur-md">
+            <div className="max-w-[85%] sm:max-w-[75%] px-3.5 py-2 rounded-2xl bg-slate-900/85 border border-slate-800/60 text-slate-300 text-xs sm:text-sm">
               {currentInteraction.userUtterance}
             </div>
           </div>
@@ -143,7 +143,7 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
         {currentInteraction?.companionResponse ? (
           <div className="flex justify-start transition-all duration-300">
             <div
-              className="max-w-[92%] sm:max-w-[85%] px-4 py-3 rounded-2xl bg-slate-950/75 border backdrop-blur-md text-slate-100 text-sm sm:text-base leading-relaxed shadow-lg flex flex-col gap-1.5"
+              className="max-w-[92%] sm:max-w-[85%] px-4 py-3 rounded-2xl bg-slate-950/90 border text-slate-100 text-sm sm:text-base leading-relaxed shadow-lg flex flex-col gap-1.5"
               style={{
                 borderColor: `${primaryColor}30`,
               }}
@@ -169,7 +169,7 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
           </div>
         ) : isProcessing ? (
           <div className="flex justify-start">
-            <div className="px-4 py-2 rounded-full bg-slate-950/60 border border-slate-800/80 flex items-center gap-1.5 backdrop-blur-md">
+            <div className="px-4 py-2 rounded-full bg-slate-950/85 border border-slate-800/80 flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
               <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse delay-150" />
               <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse delay-300" />
@@ -181,7 +181,7 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
       {/* Clean Futuristic Floating Capsule Bar */}
       <form
         onSubmit={handleSubmit}
-        className="relative flex items-center rounded-2xl bg-slate-950/60 border border-slate-800/70 focus-within:border-cyan-500/50 backdrop-blur-lg px-3 py-1.5 transition shadow-lg shadow-black/40"
+        className="relative flex items-center rounded-2xl bg-slate-950/90 border border-slate-800/70 focus-within:border-cyan-500/50 px-3 py-1.5 transition shadow-lg shadow-black/40"
       >
         {menuItems.length > 0 && (
           <div ref={menuRef} className="relative shrink-0 mr-1">
@@ -203,7 +203,7 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
             {menuOpen && (
               <div
                 role="menu"
-                className="absolute bottom-full left-0 mb-3 w-[min(19rem,calc(100vw-2rem))] max-h-[60vh] overflow-y-auto rounded-2xl bg-slate-950/95 border border-slate-800 shadow-2xl shadow-black/60 backdrop-blur-xl p-1.5 z-40"
+                className="absolute bottom-full left-0 mb-3 w-[min(19rem,calc(100vw-2rem))] max-h-[60vh] overflow-y-auto rounded-2xl bg-slate-950/[0.97] border border-slate-800 shadow-2xl shadow-black/60 p-1.5 z-40"
               >
                 {menuItems.map((item) => (
                   <button
@@ -285,3 +285,6 @@ export const InteractionStream: React.FC<InteractionStreamProps> = ({
     </div>
   );
 };
+
+// Memoized so the bar only redraws when its own inputs change, keeping typing smooth.
+export const InteractionStream = React.memo(InteractionStreamInner);
