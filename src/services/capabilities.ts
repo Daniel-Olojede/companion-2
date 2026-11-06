@@ -15,7 +15,8 @@ export const OFFLINE_CAPABILITIES = [
   'Write essays, letters, speeches and stories paragraph by paragraph ("write an argumentative essay on social media").',
   'Explain concepts, write study notes and reason through problems with my on-device brain.',
   'Update myself automatically when new features come out, and tell you what changed (ask "what\'s new?").',
-  'Speak my replies aloud with your device voices and listen for my name hands-free.',
+  'Speak with my own natural, human-sounding voice that runs on this device (it downloads once, about 90 MB). Say "new voice" for a different one, or "use the phone voice" to switch to your phone\'s voices. I also listen for my name hands-free.',
+  'Control your phone when you ask: turn the torch on or off, flash SOS, vibrate, keep the screen awake, tell you the battery level and where you are, call or text a saved contact ("Mum\'s number is…" then "call Mum"), open WhatsApp, directions, YouTube and web searches, copy or share my last reply, full screen. Phones don\'t let web apps change Wi-Fi, Bluetooth, volume or brightness.',
   'Be your personal assistant: reminders and timers ("remind me in 20 minutes to…"), a to-do list, notes, a journal, a calculator, unit conversions, the time and date.',
   'Remember things about you automatically as we talk (your name, people in your life, plans, likes and dislikes) and use them to tailor my answers. Ask "what do you know about me?" to see it, or "forget that…" to remove something.',
 ];

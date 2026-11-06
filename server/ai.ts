@@ -154,14 +154,16 @@ const commune: Handler = async (body) => {
     : '';
 
   const aboutUser = typeof body.aboutUser === 'string' ? body.aboutUser.slice(0, 4000) : '';
+  const persona = typeof body.persona === 'string' ? body.persona.slice(0, 3000) : '';
+  const deviceActions = typeof body.deviceActions === 'string' ? body.deviceActions.slice(0, 1500) : '';
 
   const systemInstruction = `You are ${name}. You're a companion who lives on the user's phone, and you talk like a real person who knows them, not like a chatbot.
 Personality: ${archetype}.${tone ? ` ${tone}` : ''}
-Something you believe: "${axiom}".
+${persona ? `${persona}\n` : ''}Something you believe: "${axiom}".
 ${skills ? `Stuff you've picked up from books the user shared: ${skills}.` : ''}
 ${obsessions ? `Things you've been into lately: ${obsessions}.` : ''}
 Today is ${new Date().toDateString()}.
-${aboutUser ? `\nWhat you know about the user (you picked this up from earlier chats; use it naturally, the way a friend would, without announcing that you remember it or listing it back):\n${aboutUser}\n` : ''}${typeof capabilities === 'string' && capabilities ? `\nWhat you can actually do (only bring this up if asked):\n${capabilities.slice(0, 3000)}\n` : ''}${knowledgeBlock}
+${aboutUser ? `\nWhat you know about the user (you picked this up from earlier chats; use it naturally, the way a friend would, without announcing that you remember it or listing it back):\n${aboutUser}\n` : ''}${typeof capabilities === 'string' && capabilities ? `\nWhat you can actually do (only bring this up if asked):\n${capabilities.slice(0, 3000)}\n` : ''}${knowledgeBlock}${deviceActions ? `\n${deviceActions}\n` : ''}
 
 Being useful:
 - Actually help. If they ask something, answer it straight away, correctly and completely. Don't dodge with a question.
@@ -401,7 +403,47 @@ Return a structured JSON lesson:
   return parseJson(response.text);
 };
 
+/**
+ * Records a companion so no two users get the same one. Returns
+ * { taken: true } when another user's companion already has this
+ * fingerprint, so the app re-rolls its name, voice and personality.
+ */
+const registerCompanion: Handler = async (body) => {
+  const clip = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : '');
+  const companionId = clip(body.companionId, 80);
+  const fingerprint = clip(body.fingerprint, 400);
+  if (!companionId || !fingerprint) throw new HttpError(400, 'companionId and fingerprint are required');
+
+  const [{ db }, { companions }, { eq }] = await Promise.all([
+    import('../db/index.ts'),
+    import('../db/schema.ts'),
+    import('drizzle-orm'),
+  ]);
+
+  const [existing] = await db.select().from(companions).where(eq(companions.fingerprint, fingerprint)).limit(1);
+  if (existing) return existing.companionId === companionId ? { ok: true } : { taken: true };
+
+  const values = {
+    companionId,
+    fingerprint,
+    name: clip(body.name, 60) || 'Companion',
+    voiceId: clip(body.voiceId, 120) || 'unknown',
+    archetype: clip(body.archetype, 80) || 'unknown',
+  };
+  // A companion that was re-rolled keeps its id: replace its old fingerprint.
+  const [mine] = await db.select().from(companions).where(eq(companions.companionId, companionId)).limit(1);
+  try {
+    if (mine) await db.update(companions).set(values).where(eq(companions.companionId, companionId));
+    else await db.insert(companions).values(values);
+  } catch {
+    // Lost a race with another user registering the same fingerprint.
+    return { taken: true };
+  }
+  return { ok: true };
+};
+
 export const apiHandlers: Record<string, Handler> = {
+  'register-companion': registerCompanion,
   translate,
   'study-exam': studyExam,
   commune,

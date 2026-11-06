@@ -1,5 +1,5 @@
 import { CompanionIdentity, AutonomousEvent } from '../types';
-import { generateAutonomousIdentity } from './genesis';
+import { generateAutonomousIdentity, ensurePersona } from './genesis';
 
 const STORAGE_KEY_IDENTITY = 'autonomous_companion_identity_v1';
 const STORAGE_KEY_EVENTS = 'autonomous_companion_lifecycle_events_v1';
@@ -18,6 +18,12 @@ export function loadCompanionIdentity(): CompanionIdentity {
         }
         if (typeof parsed.curiosityTension !== 'number') {
           parsed.curiosityTension = 30;
+        }
+        // Companions created before personas existed get their own personality and voice.
+        if (!parsed.persona?.voice?.primary) {
+          const upgraded = ensurePersona(parsed as CompanionIdentity);
+          saveCompanionIdentity(upgraded);
+          return upgraded;
         }
         return parsed as CompanionIdentity;
       }
