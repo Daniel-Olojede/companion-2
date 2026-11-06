@@ -201,6 +201,13 @@ if (!direct) {
           return;
         }
 
+        // Replay the intro and the "tell me about you" questions.
+        if (/^(?:(?:show|replay|redo|restart|start|open)(?: me)? (?:the |your )?(?:intro(?:duction)?|onboarding|questionnaire|questions|setup|get to know (?:me|you)(?: form)?)(?: again)?|introduce yourself(?: again)?|ask (?:me )?(?:about me|those questions) again|update (?:my )?(?:profile|about me))$/.test(cmd)) {
+          replyNow("Sure, let's do the intro again. Your old answers are filled in, so just change what you like.");
+          setTimeout(() => setShowOnboarding(true), 900);
+          return;
+        }
+
         // Scanner: "scan", "what is this?", "translate this", "read this", "solve this".
         const scanCmd = cmd.match(/^(?:scan(?: this| something)?|open (?:the )?scanner|(what(?:'s| is) this)|(translate this)(?: (?:in)?to ([a-z]+))?|(read this)(?: for me)?|(solve this)(?: for me)?)$/);
         if (scanCmd) {
@@ -922,6 +929,7 @@ if (!direct) {
         onTriggerSpontaneousThought={handleTriggerSpontaneous}
         onUpdateIdentity={handleUpdateIdentity}
         activeBackgroundTaskCount={activeTasks.length}
+        onReplayIntro={() => setShowOnboarding(true)}
       />
 
       {/* Main Viewport: Autonomous Facial Interface Dominating 75%+ of Space */}

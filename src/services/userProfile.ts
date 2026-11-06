@@ -15,6 +15,7 @@ export interface UserProfile {
   onboardedAt?: number;
 }
 
+
 const KEY = 'companion_user_profile_v1';
 
 export function loadUserProfile(): UserProfile {
