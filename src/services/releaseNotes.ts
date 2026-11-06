@@ -14,6 +14,47 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: 8,
+    date: '2026-11-06',
+    title: 'I can organise your day now',
+    features: [
+      {
+        name: 'My day',
+        detail: 'A new screen in the + menu with your to-dos, reminders, habit streaks, spending, flashcards and mood in one place. Tap a habit or to-do to tick it off. Everything stays on your phone and works offline.',
+        tryIt: 'Say "brief me" or "good morning"',
+      },
+      {
+        name: 'Habits and streaks',
+        detail: 'Tell me a habit you want to build and check in each day. I keep your streaks and cheer you on.',
+        tryIt: 'Say "add habit read 10 pages", then "I did read 10 pages"',
+      },
+      {
+        name: 'Spending and budgets',
+        detail: 'Tell me what you spend and I sort it into food, transport, bills and so on, and warn you when you get close to your budget.',
+        tryIt: 'Say "I spent 2500 on lunch" or "how much have I spent this month?"',
+      },
+      {
+        name: 'Flashcards that stick',
+        detail: 'Make flashcards and I quiz you. Cards you know come back less often, ones you miss come back soon, so revision takes less time. When my brain is ready I can make a set on any topic for you.',
+        tryIt: 'Say "flashcard: capital of Ghana | Accra", then "quiz me"',
+      },
+      {
+        name: 'Mood, focus and calm',
+        detail: 'Quick mood check-ins with a two-week trend, focus sessions that tell you when to take a break, and guided breathing when things feel like a lot.',
+        tryIt: 'Say "log mood 7 tired", "start a focus session" or "breathe with me"',
+      },
+      {
+        name: 'Handy little tools',
+        detail: 'Flip a coin, roll dice, pick for you, make a strong password, split a bill, tips and discounts, BMI, what day a date falls on, Roman numerals and binary, word counts and a weekly review.',
+        tryIt: 'Say "split 9000 between 3 people"',
+      },
+      {
+        name: 'I act on what you ask',
+        detail: "Ask in your own words, like \"help me remember the planets\" or \"I need to call the bank later\", and I'll make the flashcards or set the reminder myself, online or offline.",
+      },
+    ],
+  },
+  {
     version: 7,
     date: '2026-11-06',
     title: 'A voice of my own, and phone control',
