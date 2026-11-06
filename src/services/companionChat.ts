@@ -3,6 +3,7 @@ import { capabilitiesSummary } from './capabilities';
 import { userProfileSummary } from './userProfile';
 import { personaPrompt } from './genesis';
 import { DEVICE_ACTIONS_PROMPT } from './deviceActions';
+import { ASSISTANT_TOOLS_PROMPT, organiserSummary } from './lifeTools';
 
 export interface ChatTurn {
   role: 'user' | 'companion';
@@ -36,6 +37,9 @@ export async function fetchCompanionReply(
         aboutUser: userProfileSummary(),
         persona: personaPrompt(identity),
         deviceActions: DEVICE_ACTIONS_PROMPT,
+        assistantTools: ASSISTANT_TOOLS_PROMPT,
+        organiser: organiserSummary(),
+        localTime: new Date().toString(),
         companionIdentity: {
           name: identity.name,
           archetype: identity.archetype,

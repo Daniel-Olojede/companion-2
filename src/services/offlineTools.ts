@@ -5,6 +5,7 @@
  * Everything is stored on the device.
  */
 import { loadUserProfile, saveUserProfile, updateUserProfile } from './userProfile';
+import { runLifeTool } from './lifeTools';
 
 export interface ToolReply {
   response: string;
@@ -16,14 +17,14 @@ export interface ToolReply {
 
 // ---------------------------------------------------------------- storage
 
-interface Item {
+export interface Item {
   id: string;
   text: string;
   at: number;
   done?: boolean;
 }
 
-function load<T>(key: string, fallback: T): T {
+export function load<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
     return raw ? (JSON.parse(raw) as T) : fallback;
@@ -32,7 +33,7 @@ function load<T>(key: string, fallback: T): T {
   }
 }
 
-function save(key: string, value: unknown) {
+export function save(key: string, value: unknown) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
@@ -40,14 +41,14 @@ function save(key: string, value: unknown) {
   }
 }
 
-const NOTES_KEY = 'companion_notes_v1';
-const TODOS_KEY = 'companion_todos_v1';
-const JOURNAL_KEY = 'companion_journal_v1';
+export const NOTES_KEY = 'companion_notes_v1';
+export const TODOS_KEY = 'companion_todos_v1';
+export const JOURNAL_KEY = 'companion_journal_v1';
 const REMINDERS_KEY = 'companion_reminders_v1';
 
-const uid = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+export const uid = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const clean = (s: string) => s.trim().replace(/^["'“]|["'”]$/g, '').replace(/[.!?]+$/, '').trim();
-const fmtDate = (t: number) =>
+export const fmtDate = (t: number) =>
   new Date(t).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 const fmtTime = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
@@ -64,8 +65,16 @@ export function listReminders(): Reminder[] {
   return load<Reminder[]>(REMINDERS_KEY, []).sort((a, b) => a.due - b.due);
 }
 
-function saveReminders(list: Reminder[]) {
+export function saveReminders(list: Reminder[]) {
   save(REMINDERS_KEY, list);
+}
+
+/** Adds a reminder or timer that fires after `ms` milliseconds. */
+export function addReminder(text: string, ms: number, kind: Reminder['kind'] = 'reminder'): Reminder {
+  const r: Reminder = { id: uid(), text, due: Date.now() + ms, kind };
+  saveReminders([...listReminders(), r]);
+  askNotificationPermission();
+  return r;
 }
 
 let reminderTimer: number | null = null;
@@ -110,7 +119,7 @@ function showNotification(r: Reminder) {
   }
 }
 
-function askNotificationPermission() {
+export function askNotificationPermission() {
   try {
     if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
       Notification.requestPermission().catch(() => {});
@@ -132,8 +141,8 @@ const WORD_NUM: Record<string, number> = {
   fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, half: 0.5,
 };
 
-function parseDuration(text: string): number | null {
-  const re = /(\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|fifty|sixty|half)\s*(?:an?\s+)?(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?)\b/gi;
+export function parseDuration(text: string): number | null {
+  const re = /\b(\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|fifty|sixty|half)\s*(?:an?\s+)?(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?)\b/gi;
   let total = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
@@ -160,7 +169,7 @@ function parseClockTime(text: string): number | null {
   return d.getTime();
 }
 
-function humanDuration(ms: number): string {
+export function humanDuration(ms: number): string {
   const mins = Math.round(ms / 60000);
   if (ms < 60000) return `${Math.round(ms / 1000)} seconds`;
   if (mins < 60) return `${mins} minute${mins === 1 ? '' : 's'}`;
@@ -325,7 +334,7 @@ export function evaluate(expr: string): number | null {
   }
 }
 
-const fmtNum = (n: number) =>
+export const fmtNum = (n: number) =>
   Math.abs(n) >= 1e12 || (Math.abs(n) < 1e-6 && n !== 0) ? n.toExponential(4) : String(Math.round(n * 1e8) / 1e8);
 
 function calculatorTool(input: string): ToolReply | null {
@@ -557,5 +566,28 @@ function listTool(input: string): ToolReply | null {
 
 /** Tries every offline tool; returns null if none applies. */
 export function runOfflineTool(input: string): ToolReply | null {
-  return timeTool(input) || reminderTool(input) || listTool(input) || conversionTool(input) || calculatorTool(input);
+  // Life tools go first so an active flashcard quiz can take the user's answer.
+  return runLifeTool(input) || timeTool(input) || reminderTool(input) || listTool(input) || conversionTool(input) || calculatorTool(input);
+}
+
+/**
+ * Runs the organiser commands the AI asked for with hidden [[run:...]] tags
+ * (see ASSISTANT_TOOLS_PROMPT). Returns the reply with the tags removed and
+ * short confirmations of what was actually done.
+ */
+export function runToolTags(reply: string): { text: string; done: string[]; skill?: string } {
+  const cmds = [...reply.matchAll(/\[\[run:([^\]]{1,300})\]\]/g)].map((m) => m[1].trim()).slice(0, 10);
+  const text = reply.replace(/\s*\[\[run:[^\]]*\]\]\s*/g, ' ').replace(/\s+([.,!?])/g, '$1').trim();
+  const done: string[] = [];
+  let skill: string | undefined;
+  for (const cmd of cmds) {
+    // Never let a tag start a quiz or read lists out; those are the user's to ask for.
+    if (/^(?:quiz|test) me|\b(?:clear|delete|reset|forget everything)\b/i.test(cmd)) continue;
+    const r = runOfflineTool(cmd);
+    if (r) {
+      skill = skill || r.skill;
+      done.push(r.response.split('\n')[0]);
+    }
+  }
+  return { text, done, skill };
 }

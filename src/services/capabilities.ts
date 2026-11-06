@@ -18,6 +18,9 @@ export const OFFLINE_CAPABILITIES = [
   'Speak with my own natural, human-sounding voice that runs on this device (it downloads once, about 90 MB). Say "new voice" for a different one, or "use the phone voice" to switch to your phone\'s voices. I also listen for my name hands-free.',
   'Control your phone when you ask: turn the torch on or off, flash SOS, vibrate, keep the screen awake, tell you the battery level and where you are, call or text a saved contact ("Mum\'s number is…" then "call Mum"), open WhatsApp, directions, YouTube and web searches, copy or share my last reply, full screen. Phones don\'t let web apps change Wi-Fi, Bluetooth, volume or brightness.',
   'Be your personal assistant: reminders and timers ("remind me in 20 minutes to…"), a to-do list, notes, a journal, a calculator, unit conversions, the time and date.',
+  'Organise your day ("My day" in the + menu): a daily briefing ("brief me" or "good morning") and weekly review, habit streaks ("add habit read 10 pages", "I did read 10 pages"), a spending tracker with budgets ("I spent 2000 on food", "how much have I spent this month?"), mood check-ins ("log mood 7 tired"), flashcards with spaced repetition and quizzes ("flashcard: capital of Ghana | Accra", "quiz me"), focus sessions ("start a focus session"), and guided breathing ("breathe with me").',
+  'Quick helpers: flip a coin, roll dice, pick between options, random numbers, strong passwords, split a bill, tips and discounts, BMI, what day a date falls on, days between dates, binary, hex and Roman numerals, and word counts.',
+  'Do organiser things for you when you ask in your own words, like setting a reminder, adding to your list or making flashcards on a topic.',
   'Remember things about you automatically as we talk (your name, people in your life, plans, likes and dislikes) and use them to tailor my answers. Ask "what do you know about me?" to see it, or "forget that…" to remove something.',
 ];
 

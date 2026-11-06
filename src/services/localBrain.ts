@@ -6,6 +6,7 @@
  * opened online. Phones with little memory get a compact model, and if a
  * previous load crashed the browser tab, the compact model is used from then on.
  */
+import { ASSISTANT_TOOLS_PROMPT, organiserSummary } from './lifeTools';
 import { CompanionIdentity } from '../types';
 import type { ChatTurn } from './companionChat';
 import { capabilitiesSummary, OFFLINE_CAPABILITIES } from './capabilities';
@@ -333,6 +334,8 @@ ${identity.persona ? `Traits: ${identity.persona.traits.join(', ')}. Humour: ${i
 ${about ? `\nWhat you know about the user: ${about}\n` : ''}
 ${capabilitiesSummary(identity.name)}
 ${skills ? `\nThings the user has taught you: ${skills}.` : ''}
+${organiserSummary() ? `\n${organiserSummary()}\n` : ''}
+${ASSISTANT_TOOLS_PROMPT}
 
 Rules:
 - Answer the user's actual question directly and helpfully first. Do not reply with only a question.

@@ -36,7 +36,8 @@ import {
   retryBrain,
   stopLocalReply,
 } from './services/localBrain';
-import { runOfflineTool, startReminderLoop } from './services/offlineTools';
+import { runOfflineTool, startReminderLoop, runToolTags } from './services/offlineTools';
+import { isQuizActive } from './services/lifeTools';
 import { learnFromExchange } from './services/autoMemory';
 import { humanizeReply } from './services/humanize';
 import { isOnboarded, loadUserProfile } from './services/userProfile';
@@ -51,6 +52,7 @@ import { BackgroundTasksModal } from './components/BackgroundTasksModal';
 import { ScanModal, ScanAction } from './components/ScanModal';
 import { LanguagesModal, speakInLanguage } from './components/LanguagesModal';
 import { WhatsNewModal } from './components/WhatsNewModal';
+import { OrganiserModal } from './components/OrganiserModal';
 import { readTextFromImage, prefetchOcr } from './services/ocr';
 import { describePhoto } from './services/mediaExtraction';
 import { detectLanguage, resolveLanguage, LANGUAGES } from './services/offlineTranslator';
@@ -78,6 +80,7 @@ import {
   UserRound,
   AudioLines,
   Gift,
+  CalendarCheck,
 } from 'lucide-react';
 
 /** What the camera last saw, so "translate this" / "what is this" can follow up. */
@@ -115,6 +118,7 @@ export default function App() {
   const [languagesOpen, setLanguagesOpen] = useState<{ text?: string; target?: string } | null>(null);
   const [whatsNew, setWhatsNew] = useState<Release[]>(() => (isOnboarded() ? unseenReleases() : []));
   const [isIdentityCardOpen, setIsIdentityCardOpen] = useState(false);
+  const [isOrganiserOpen, setIsOrganiserOpen] = useState(false);
   const lastScanRef = useRef<LastScan | null>(null);
   const scanHandlerRef = useRef<(photo: Blob, action: ScanAction, question?: string) => void>(() => {});
 
@@ -236,6 +240,16 @@ export default function App() {
         say(spoken || text);
       };
 
+      // A flashcard quiz in progress takes the user's answer first.
+      if (isQuizActive()) {
+        const answer = runOfflineTool(userInput);
+        if (answer) {
+          setExpression(/^Correct/.test(answer.response) ? 'playful' : 'focused');
+          replyNow(answer.response, { activeSkillInvoked: answer.skill }, answer.spoken);
+          return;
+        }
+      }
+
       // 0a. Voice commands that replace the old header buttons.
       const cmd = userInput.trim().toLowerCase().replace(/[.!?]+$/, '');
       if (/^(mute|be quiet|stop talking|silence|mute (?:yourself|your voice))$/.test(cmd)) {
@@ -274,10 +288,15 @@ export default function App() {
         replyNow('Point the camera at it and tap the button, then tell me what you want.');
         return;
       }
+      if (/^(?:open |show )(?:me )?(?:my )?(?:organi[sz]er|planner|dashboard|day)$|^my (?:organi[sz]er|planner|dashboard)$/.test(cmd)) {
+        setIsOrganiserOpen(true);
+        replyNow("Here's your day: to-dos, habits, spending, flashcards and mood, all on your phone.");
+        return;
+      }
       if (isWhatsNewQuestion(userInput)) {
         setMood('Vibrant');
         setExpression('playful');
-        replyNow(whatsNewText(), {}, "Here's what's new. I've got my own natural voice now, my own personality, and I can control your phone, like turning on the torch. The details are on screen.");
+        replyNow(whatsNewText(), {}, "Here's what's new. I can now organise your day: habits, spending and budgets, flashcards, mood check-ins, focus sessions and a daily briefing, all offline. The details are on screen.");
         return;
       }
 
@@ -626,7 +645,7 @@ export default function App() {
               reply = await generateLocalReply(userInput, currentIdentity, chatHistoryRef.current, knowledge, (partial) => {
                 setCurrentInteraction({
                   userUtterance: userInput,
-                  companionResponse: partial,
+                  companionResponse: partial.replace(/\s*\[\[[^\]]*(?:\]\]?)?/g, ''),
                   timestamp: Date.now(),
                   isStreaming: true,
                 });
@@ -649,6 +668,18 @@ export default function App() {
             const tagged = await runTaggedActions(reply, { lastReply });
             reply = [tagged.text, tagged.extra?.response].filter(Boolean).join(' ');
             if (tagged.extra?.notice) result.purgeNotice = tagged.extra.notice;
+          }
+
+          // The AI can also use the organiser (reminders, lists, spending, habits,
+          // flashcards...) with hidden [[run:...]] tags. These run on-device.
+          if (reply && /\[\[run:/.test(reply)) {
+            const ran = runToolTags(reply);
+            reply = ran.text;
+            if (ran.done.length) {
+              result.purgeNotice = `✓ ${ran.done.length === 1 ? ran.done[0] : `${ran.done.length} things done`}`;
+              result.activeSkillInvoked = ran.skill;
+              if (!reply) reply = ran.done.join(' ');
+            }
           }
 
           if (reply && reply.trim()) {
@@ -1105,6 +1136,7 @@ export default function App() {
   // Built once per relevant change (not on every render) so the message bar
   // doesn't redraw while the face animates or a reply streams in.
   const menuItems = useMemo<PlusMenuItem[]>(() => [
+            { key: 'organiser', label: 'My day', hint: 'To-dos, habits, spending, flashcards, mood', icon: <CalendarCheck className="w-4 h-4" />, onSelect: () => setIsOrganiserOpen(true) },
             { key: 'teach', label: 'Teach me', hint: 'Learn from a file, video or photo', icon: <BookOpen className="w-4 h-4" />, onSelect: () => setIsBookModalOpen(true) },
             { key: 'scan', label: 'Scan', hint: 'Translate, identify or solve with the camera', icon: <ScanLine className="w-4 h-4" />, onSelect: () => setIsScanOpen(true) },
             { key: 'languages', label: 'Languages', hint: 'Translate and learn, offline', icon: <Languages className="w-4 h-4" />, onSelect: () => setLanguagesOpen({}) },
@@ -1175,6 +1207,8 @@ export default function App() {
           compact={viewport.keyboardOpen}
         />
       </footer>
+
+      <OrganiserModal isOpen={isOrganiserOpen} onClose={() => setIsOrganiserOpen(false)} companionName={identity.name} onAsk={(q) => handleSendMessage(q)} />
 
       <ScanModal isOpen={isScanOpen} onClose={() => setIsScanOpen(false)} onScan={(p, a, q) => handleScan(p, a, q)} />
 
