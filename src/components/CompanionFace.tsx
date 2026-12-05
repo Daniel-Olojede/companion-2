@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CompanionIdentity, CompanionMood, FacialExpression } from '../types';
 import { useMouthLevel } from '../services/mouthLevel';
-import { frecklePositions, lookFor } from '../services/appearance';
 
 interface CompanionFaceProps {
   identity: CompanionIdentity;
@@ -79,8 +78,8 @@ const CompanionFaceInner: React.FC<CompanionFaceProps> = ({
       currentY += (targetY - currentY) * k;
       sacX += (sacTX - sacX) * ks;
       sacY += (sacTY - sacY) * ks;
-      const ex = currentX * 6 + sacX * 0.6;
-      const ey = currentY * 7 + sacY * 0.6;
+      const ex = currentX * 12 + sacX;
+      const ey = currentY * 9 + sacY;
       if (Math.abs(ex - lastX) < 0.01 && Math.abs(ey - lastY) < 0.01) return;
       lastX = ex;
       lastY = ey;
@@ -133,114 +132,108 @@ const CompanionFaceInner: React.FC<CompanionFaceProps> = ({
 
   const primaryColor = identity.preferences.themeAuraHex || '#38bdf8';
   const secondaryColor = identity.preferences.secondaryAuraHex || '#818cf8';
-  const look = lookFor(identity);
-  const freckles = look.freckles ? frecklePositions(look.freckleSeed) : [];
 
-  // Expression-based micro-geometry. Every face starts from a soft, friendly
-  // resting smile so even "neutral" looks calm and approachable.
+  // Expression-based subtle micro-geometry
   let pupilDilation = 1.0;
   let browAngleLeft = 0;
   let browAngleRight = 0;
   let browY = 0;
   let eyeSquint = 0;
-  let mouthSmile = 0.22;
+  let mouthSmile = 0;
   let headTilt = 0;
-  let blush = 0.16;
+  let cheekGlowOpacity = 0.15;
 
   switch (expression) {
     case 'wry':
-      browAngleLeft = -4;
-      browAngleRight = 6;
-      mouthSmile = 0.32;
-      eyeSquint = 0.12;
+      browAngleLeft = -6;
+      browAngleRight = 10;
+      mouthSmile = 0.28;
+      eyeSquint = 0.2;
+      pupilDilation = 0.95;
       break;
     case 'inquisitive':
-      browY = -5;
-      browAngleLeft = 5;
-      browAngleRight = 5;
-      pupilDilation = 1.1;
-      headTilt = 2.5;
+      browY = -7;
+      browAngleLeft = 8;
+      browAngleRight = 8;
+      pupilDilation = 1.2;
+      headTilt = 2.2;
       break;
     case 'melancholic':
-      browAngleLeft = 5;
-      browAngleRight = -5;
-      browY = 1;
-      eyeSquint = 0.18;
-      mouthSmile = -0.12;
-      blush = 0.08;
+      browAngleLeft = 6;
+      browAngleRight = -6;
+      browY = 2;
+      eyeSquint = 0.3;
+      mouthSmile = -0.22;
+      pupilDilation = 0.92;
+      cheekGlowOpacity = 0.08;
       break;
     case 'meditative':
-      eyeSquint = 0.5;
-      mouthSmile = 0.2;
-      pupilDilation = 0.9;
-      blush = 0.2;
+      browY = 1;
+      eyeSquint = 0.6;
+      mouthSmile = 0.05;
+      pupilDilation = 0.85;
+      cheekGlowOpacity = 0.22;
       break;
     case 'skeptical':
-      browAngleLeft = -7;
-      browAngleRight = 3;
-      browY = 2;
-      eyeSquint = 0.18;
-      mouthSmile = 0.05;
+      browAngleLeft = -12;
+      browAngleRight = 4;
+      browY = 3;
+      eyeSquint = 0.35;
+      mouthSmile = -0.15;
+      pupilDilation = 0.9;
       break;
     case 'smirking':
-      browAngleLeft = 3;
-      mouthSmile = 0.38;
-      eyeSquint = 0.1;
+      browAngleLeft = 4;
+      browAngleRight = -2;
+      mouthSmile = 0.35;
+      eyeSquint = 0.15;
       break;
     case 'fascinated':
-      pupilDilation = 1.18;
-      browY = -5;
-      browAngleLeft = 4;
-      browAngleRight = 4;
-      mouthSmile = 0.3;
-      blush = 0.26;
+      pupilDilation = 1.35;
+      browY = -6;
+      browAngleLeft = 6;
+      browAngleRight = 6;
+      cheekGlowOpacity = 0.3;
       break;
     case 'focused':
     case 'piercing':
-      browY = 2;
-      browAngleLeft = -3;
-      browAngleRight = -3;
-      eyeSquint = 0.1;
-      mouthSmile = 0.12;
+      browY = 4;
+      browAngleLeft = -6;
+      browAngleRight = -6;
+      eyeSquint = 0.25;
+      pupilDilation = 0.95;
       break;
     case 'playful':
-      browAngleLeft = 5;
-      browAngleRight = 5;
-      mouthSmile = 0.45;
-      pupilDilation = 1.06;
-      blush = 0.28;
+      browAngleLeft = 8;
+      browAngleRight = 8;
+      mouthSmile = 0.3;
+      pupilDilation = 1.1;
+      cheekGlowOpacity = 0.25;
       break;
     case 'aloof':
-      browY = -1;
-      eyeSquint = 0.2;
-      mouthSmile = 0.1;
+      browY = -2;
+      eyeSquint = 0.25;
+      pupilDilation = 0.92;
       break;
     default:
       break;
   }
 
   if (isHovered) {
-    pupilDilation = Math.min(1.25, pupilDilation * 1.08);
-    mouthSmile = Math.max(mouthSmile, 0.35);
+    pupilDilation = Math.min(1.4, pupilDilation * 1.15);
   }
 
-  // Big smiles push the cheeks up into the eyes, giving "smiling eyes".
-  const smileEyes = Math.max(0, mouthSmile - 0.3) * 2.2;
-  const eyeCY = 182;
-  const eyeW = 46;
-  const eyeH = 58;
-  const eyeScale = 1 - eyeSquint * 0.55;
-  const baseMouthY = 266;
-  const smileDepth = mouthSmile * 22;
-  const idleMouthD = `M 222,${baseMouthY} Q 250,${(baseMouthY + smileDepth).toFixed(1)} 278,${baseMouthY}`;
-  const mouthCurveY = baseMouthY + 4 + (isSpeaking ? mouthOpenness * 8 : 0);
-  const mouthHeight = isSpeaking ? Math.max(4, mouthOpenness * 17) : 2;
-  const mouthRx = 17 + mouthOpenness * 7;
-  const irisR = 14 * pupilDilation;
-  const pupilR = 6 * pupilDilation;
+  const baseMouthY = 275;
+  const mouthCurveY = baseMouthY + mouthSmile * 10 + (isSpeaking ? mouthOpenness * 16 : 0);
+  const mouthHeight = isSpeaking ? Math.max(6, mouthOpenness * 26) : 2.2;
+  const mouthRx = 28 + mouthOpenness * 10;
+  const idleMouthD = `M 215,${baseMouthY} Q 250,${baseMouthY + mouthSmile * 10} 285,${baseMouthY}`;
+  const eyeRy = Math.max(3, 26 * (1 - eyeSquint));
+  const irisR = 16 * pupilDilation;
+  const pupilR = 7 * pupilDilation;
+  // Brow tilt expressed as a rotation so expression changes glide instead of snapping.
   const browLeftDeg = (Math.atan2(browAngleLeft, 60) * 180) / Math.PI;
   const browRightDeg = (-Math.atan2(browAngleRight, 60) * 180) / Math.PI;
-  const frame = '#e2e8f0';
 
   // SVG geometry as CSS properties lets modern browsers ease between values;
   // older ones simply fall back to the plain attributes.
@@ -248,108 +241,32 @@ const CompanionFaceInner: React.FC<CompanionFaceProps> = ({
   const fillBox: React.CSSProperties = { transformBox: 'fill-box', transformOrigin: 'center' };
   const eyelid = (blink: boolean): React.CSSProperties => ({
     ...fillBox,
-    transform: `scaleY(${blink ? 0.08 : eyeScale})`,
-    transition: `transform ${blink ? 70 : 220}ms cubic-bezier(.4,0,.2,1)`,
+    transform: `scaleY(${blink ? 0.06 : 1})`,
+    transition: `transform ${blink ? 70 : 140}ms cubic-bezier(.4,0,.2,1)`,
   });
 
-  const renderEye = (cx: number, irisRef: React.RefObject<SVGGElement | null>, id: string) => (
-    <g id={id}>
-      <g style={eyelid(isBlinking)}>
-        <rect
-          x={cx - eyeW / 2}
-          y={eyeCY - eyeH / 2}
-          width={eyeW}
-          height={eyeH}
-          rx={eyeW / 2}
-          fill="url(#eyeWhite)"
-        />
-        <g clipPath={`url(#${id}-clip)`}>
-          <g ref={irisRef} style={{ willChange: 'transform' }}>
-            <circle cx={cx} cy={eyeCY + 2} r={irisR} fill="url(#softIris)" className="face-geo" style={geo({ r: `${irisR}px` })} />
-            <circle cx={cx} cy={eyeCY + 2} r={pupilR} fill="#0b1224" className="face-geo" style={geo({ r: `${pupilR}px` })} />
-            <circle cx={cx - 5} cy={eyeCY - 4} r="3.6" fill="#ffffff" opacity="0.95" />
-            <circle cx={cx + 5} cy={eyeCY + 7} r="1.6" fill="#ffffff" opacity="0.6" />
-          </g>
-        </g>
-      </g>
-      {/* Lower lid lifts into a soft crescent when smiling widely */}
-      <g clipPath={`url(#${id}-clip)`}>
+  const renderEye = (cx: number, stroke: string, irisRef: React.RefObject<SVGGElement | null>, id: string) => (
+    <g id={id} style={eyelid(isBlinking)}>
       <ellipse
         cx={cx}
-        cy={eyeCY + eyeH / 2 + 26}
-        rx={eyeW * 0.85}
-        ry="24"
-        fill="url(#faceFill)"
-        style={{
-          ...fillBox,
-          transform: `translateY(${(-smileEyes * 40).toFixed(1)}px)`,
-          transition: 'transform 500ms cubic-bezier(.34,1.3,.64,1)',
-        }}
+        cy="180"
+        rx="40"
+        ry={eyeRy}
+        fill="#060914"
+        stroke={stroke}
+        strokeWidth="1.8"
+        strokeOpacity="0.75"
+        filter="url(#cleanGlow)"
+        className="face-geo"
+        style={geo({ ry: `${eyeRy}px` })}
       />
+      <g ref={irisRef} style={{ willChange: 'transform' }}>
+        <circle cx={cx} cy="180" r={irisR} fill="url(#cleanIris)" filter="url(#cleanGlow)" className="face-geo" style={geo({ r: `${irisR}px` })} />
+        <circle cx={cx} cy="180" r={pupilR} fill="#030611" className="face-geo" style={geo({ r: `${pupilR}px` })} />
+        <circle cx={cx - 4} cy="176" r="2.8" fill="#ffffff" opacity="0.9" />
       </g>
     </g>
   );
-
-  const renderGlasses = () => {
-    if (!look.glasses) return null;
-    const temples = (
-      <>
-        <path d="M 134,176 L 116,170" stroke={frame} strokeWidth="2.4" strokeLinecap="round" strokeOpacity="0.7" fill="none" />
-        <path d="M 366,176 L 384,170" stroke={frame} strokeWidth="2.4" strokeLinecap="round" strokeOpacity="0.7" fill="none" />
-      </>
-    );
-    const glare = (cx: number) => (
-      <path d={`M ${cx - 20},${eyeCY - 6} L ${cx - 6},${eyeCY - 22}`} stroke="#ffffff" strokeWidth="3" strokeLinecap="round" strokeOpacity="0.16" />
-    );
-    if (look.glasses === 'visor') {
-      return (
-        <g id="glasses">
-          <path
-            d="M 130,166 Q 130,148 152,148 L 348,148 Q 370,148 370,166 L 370,196 Q 370,214 348,214 L 152,214 Q 130,214 130,196 Z"
-            fill={primaryColor}
-            fillOpacity="0.1"
-            stroke={primaryColor}
-            strokeWidth="2"
-            strokeOpacity="0.55"
-          />
-          <path d="M 146,156 L 354,156" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" strokeOpacity="0.18" />
-          {temples}
-        </g>
-      );
-    }
-    let lens: (cx: number) => React.ReactNode;
-    let bridge = `M 223,172 Q 250,162 277,172`;
-    if (look.glasses === 'round') {
-      lens = (cx) => <circle cx={cx} cy={eyeCY} r="40" />;
-      bridge = `M 225,174 Q 250,163 275,174`;
-    } else if (look.glasses === 'rectangle') {
-      lens = (cx) => <rect x={cx - 42} y={eyeCY - 32} width="84" height="64" rx="16" />;
-    } else {
-      // cat-eye: outer top corners sweep upward
-      lens = (cx) => {
-        const outer = cx < 250 ? -1 : 1;
-        const ox = cx + outer * 44;
-        const ix = cx - outer * 38;
-        return (
-          <path
-            d={`M ${ix},${eyeCY - 22} Q ${cx},${eyeCY - 34} ${ox},${eyeCY - 38} Q ${ox + outer * -2},${eyeCY + 10} ${cx + outer * 18},${eyeCY + 30} Q ${cx},${eyeCY + 38} ${ix + outer * 2},${eyeCY + 22} Q ${ix - outer * 6},${eyeCY} ${ix},${eyeCY - 22} Z`}
-          />
-        );
-      };
-    }
-    return (
-      <g id="glasses">
-        <g fill="#ffffff" fillOpacity="0.035" stroke={frame} strokeWidth="2.6" strokeOpacity="0.78" strokeLinejoin="round">
-          {lens(185)}
-          {lens(315)}
-        </g>
-        {glare(185)}
-        {glare(315)}
-        <path d={bridge} stroke={frame} strokeWidth="2.6" strokeLinecap="round" strokeOpacity="0.78" fill="none" />
-        {temples}
-      </g>
-    );
-  };
 
   return (
     <div
@@ -358,23 +275,23 @@ const CompanionFaceInner: React.FC<CompanionFaceProps> = ({
       onMouseLeave={() => setIsHovered(false)}
       onTouchStart={() => setIsHovered(true)}
       onTouchEnd={() => setIsHovered(false)}
-      className="relative w-full flex-1 min-h-0 max-h-[74vh] flex flex-col items-center justify-center select-none overflow-hidden"
+      className="relative w-full flex-1 min-h-0 max-h-[74vh] flex flex-col items-center justify-center select-none overflow-hidden cursor-crosshair"
     >
-      {/* Soft ambient aura */}
+      {/* Ethereal Aura Breathing */}
       <div
-        className="absolute inset-0 pointer-events-none opacity-[0.14] transition-transform duration-1000 ease-out"
-        style={{ transform: `scale(${isHovered ? 1.04 : 1})` }}
+        className="absolute inset-0 pointer-events-none opacity-20 transition-transform duration-1000 ease-out"
+        style={{ transform: `scale(${isHovered ? 1.06 : 1})` }}
       >
         <div
           className="absolute inset-0 aura-pulse"
           style={{
-            background: `radial-gradient(circle at 50% 50%, ${primaryColor} 0%, ${secondaryColor} 38%, transparent 70%)`,
+            background: `radial-gradient(circle at 50% 50%, ${primaryColor} 0%, ${secondaryColor} 38%, transparent 72%)`,
             filter: 'blur(75px)',
           }}
         />
       </div>
 
-      {/* Main face (gently floats while idle) */}
+      {/* Main Minimalist Futuristic Face (gently floats while idle) */}
       <div className="relative w-full max-w-[500px] aspect-[4/3] max-h-full min-h-0 z-10 face-enter transition-[max-height] duration-300">
       <div
         className="w-full h-full flex items-center justify-center"
@@ -390,81 +307,71 @@ const CompanionFaceInner: React.FC<CompanionFaceProps> = ({
           style={{ willChange: 'transform' }}
         >
           <defs>
-            <linearGradient id="faceFill" x1="0" y1="48" x2="0" y2="324" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#1f2a44" />
-              <stop offset="55%" stopColor="#151d33" />
-              <stop offset="100%" stopColor="#0e1426" />
-            </linearGradient>
+            <filter id="cleanGlow" x="-25%" y="-25%" width="150%" height="150%">
+              <feGaussianBlur stdDeviation="4.5" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
 
-            <linearGradient id="rimLight" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor={primaryColor} stopOpacity="0.7" />
-              <stop offset="100%" stopColor={secondaryColor} stopOpacity="0.5" />
-            </linearGradient>
+            <filter id="softAura" x="-40%" y="-40%" width="180%" height="180%">
+              <feGaussianBlur stdDeviation="14" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
 
-            <radialGradient id="eyeWhite" cx="50%" cy="40%" r="65%">
-              <stop offset="0%" stopColor="#f8fbff" />
-              <stop offset="100%" stopColor="#dfe8f5" />
+            <radialGradient id="cleanIris" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#ffffff" />
+              <stop offset="45%" stopColor={primaryColor} />
+              <stop offset="100%" stopColor="#040612" />
             </radialGradient>
-
-            <radialGradient id="softIris" cx="50%" cy="40%" r="60%">
-              <stop offset="0%" stopColor={secondaryColor} />
-              <stop offset="70%" stopColor={primaryColor} />
-              <stop offset="100%" stopColor="#1e3a5f" />
-            </radialGradient>
-
-            <radialGradient id="blushFill" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#fb7185" stopOpacity="1" />
-              <stop offset="100%" stopColor="#fb7185" stopOpacity="0" />
-            </radialGradient>
-
-            {[185, 315].map((cx) => (
-              <clipPath key={cx} id={`${cx === 185 ? 'left' : 'right'}-eye-clip`}>
-                <rect x={cx - eyeW / 2} y={eyeCY - eyeH / 2} width={eyeW} height={eyeH} rx={eyeW / 2} />
-              </clipPath>
-            ))}
           </defs>
 
-          {/* Side "ear" pods: a small futuristic accent */}
-          <rect x="104" y="160" width="12" height="44" rx="6" fill={primaryColor} fillOpacity="0.35" />
-          <rect x="384" y="160" width="12" height="44" rx="6" fill={secondaryColor} fillOpacity="0.35" />
-
-          {/* Head: smooth glass panel with a soft rim light */}
+          {/* Minimalist Futuristic Silhouette Contour */}
           <path
-            d="M 250,48 C 344,48 386,104 386,184 C 386,266 330,324 250,324 C 170,324 114,266 114,184 C 114,104 156,48 250,48 Z"
-            fill="url(#faceFill)"
-            stroke="url(#rimLight)"
-            strokeWidth="1.6"
-            strokeOpacity="0.55"
+            d="M 130,175 C 130,95 180,55 250,55 C 320,55 370,95 370,175 C 370,250 320,320 250,320 C 180,320 130,250 130,175 Z"
+            fill="#050814"
+            fillOpacity="0.45"
+            stroke={primaryColor}
+            strokeWidth="1.2"
+            strokeOpacity="0.22"
+            filter="url(#softAura)"
             className="contour-glow"
           />
-          {/* Top sheen */}
-          <path d="M 178,74 Q 250,52 322,74" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" strokeOpacity="0.07" />
 
-          {/* Cheek blush */}
-          <g style={{ opacity: blush * 2.4, transition: 'opacity 700ms ease' }}>
-            <ellipse cx="160" cy="236" rx="30" ry="14" fill="url(#blushFill)" />
-            <ellipse cx="340" cy="236" rx="30" ry="14" fill="url(#blushFill)" />
-          </g>
-
-          {/* Freckles */}
-          {freckles.length > 0 && (
-            <g id="freckles" fill="#f3c2a0" fillOpacity="0.55">
-              {freckles.map((f, i) => (
-                <circle key={i} cx={f.x.toFixed(1)} cy={f.y.toFixed(1)} r={f.r.toFixed(2)} />
-              ))}
-            </g>
-          )}
-
-          {/* Eyebrows: short, soft and rounded */}
-          <line
-            x1="166"
-            y1="130"
-            x2="206"
-            y2="128"
-            stroke={frame}
-            strokeWidth="4.5"
+          {/* Delicate Cheekbone Light Contours */}
+          <path
+            d="M 125,210 Q 155,225 180,215"
+            fill="none"
+            stroke={primaryColor}
+            strokeWidth="1.2"
+            strokeOpacity={cheekGlowOpacity}
             strokeLinecap="round"
-            strokeOpacity="0.42"
+            style={{ transition: 'stroke-opacity 700ms ease' }}
+          />
+          <path
+            d="M 375,210 Q 345,225 320,215"
+            fill="none"
+            stroke={secondaryColor}
+            strokeWidth="1.2"
+            strokeOpacity={cheekGlowOpacity}
+            strokeLinecap="round"
+            style={{ transition: 'stroke-opacity 700ms ease' }}
+          />
+
+          {/* Eyebrows with Asymmetrical Micro-Expression Angles */}
+          <line
+            x1="155"
+            y1="138"
+            x2="215"
+            y2="138"
+            stroke={primaryColor}
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeOpacity="0.65"
             style={{
               ...fillBox,
               transform: `translateY(${browY}px) rotate(${browLeftDeg}deg)`,
@@ -472,14 +379,14 @@ const CompanionFaceInner: React.FC<CompanionFaceProps> = ({
             }}
           />
           <line
-            x1="294"
-            y1="128"
-            x2="334"
-            y2="130"
-            stroke={frame}
-            strokeWidth="4.5"
+            x1="285"
+            y1="138"
+            x2="345"
+            y2="138"
+            stroke={secondaryColor}
+            strokeWidth="2"
             strokeLinecap="round"
-            strokeOpacity="0.42"
+            strokeOpacity="0.65"
             style={{
               ...fillBox,
               transform: `translateY(${browY}px) rotate(${browRightDeg}deg)`,
@@ -487,41 +394,50 @@ const CompanionFaceInner: React.FC<CompanionFaceProps> = ({
             }}
           />
 
-          {renderEye(185, leftIrisRef, 'left-eye')}
-          {renderEye(315, rightIrisRef, 'right-eye')}
+          {renderEye(185, primaryColor, leftIrisRef, 'left-eye')}
+          {renderEye(315, secondaryColor, rightIrisRef, 'right-eye')}
 
-          {renderGlasses()}
-
-          {/* Mole / beauty mark */}
-          {look.mole && <circle cx={look.mole.x} cy={look.mole.y} r="3.2" fill="#d9a48a" fillOpacity="0.85" />}
-
-          {/* Mouth: a gentle smile that opens softly while speaking */}
-          <g id="clean-mouth">
-            <g style={{ opacity: isSpeaking ? 1 : 0, transition: 'opacity 200ms ease' }}>
+          {/* Minimalist Mouth: resting curve cross-fades into a speaking waveform */}
+          <g id="clean-mouth" filter="url(#cleanGlow)">
+            <g style={{ opacity: isSpeaking ? 1 : 0, transition: 'opacity 220ms ease' }}>
               <ellipse
                 cx="250"
                 cy={mouthCurveY}
                 rx={mouthRx}
                 ry={mouthHeight}
-                fill="#2a1830"
+                fill="#050814"
                 stroke={primaryColor}
-                strokeWidth="1.6"
-                strokeOpacity="0.7"
+                strokeWidth="2"
+                strokeOpacity="0.9"
                 className="mouth-geo"
                 style={geo({ cy: `${mouthCurveY}px`, rx: `${mouthRx}px`, ry: `${mouthHeight}px` })}
+              />
+              <line
+                x1="228"
+                y1="0"
+                x2="272"
+                y2="0"
+                stroke="#ffffff"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                className="mouth-geo"
+                style={{
+                  ...fillBox,
+                  transform: `translateY(${mouthCurveY}px) scaleX(${(44 + mouthOpenness * 12) / 44})`,
+                }}
               />
             </g>
             <path
               d={idleMouthD}
               fill="none"
-              stroke={frame}
-              strokeWidth="3.2"
+              stroke={primaryColor}
+              strokeWidth="2.2"
               strokeLinecap="round"
-              strokeOpacity="0.75"
+              strokeOpacity="0.65"
               style={geo({
                 d: `path("${idleMouthD}")`,
                 opacity: isSpeaking ? 0 : 1,
-                transition: 'd 500ms cubic-bezier(.34,1.3,.64,1), opacity 200ms ease',
+                transition: 'd 500ms cubic-bezier(.34,1.3,.64,1), opacity 220ms ease',
               })}
             />
           </g>

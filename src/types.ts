@@ -17,16 +17,6 @@ export interface PersonaVoice {
   speed: number;
 }
 
-/** Small facial details drawn on the companion's face. */
-export interface CompanionLook {
-  glasses?: 'round' | 'rectangle' | 'cat-eye' | 'visor';
-  freckles?: boolean;
-  /** Changes the freckle pattern from companion to companion. */
-  freckleSeed?: number;
-  /** Position of a mole / beauty mark on the face drawing, if any. */
-  mole?: { x: number; y: number };
-}
-
 /** Everything that makes one user's companion different from everyone else's. */
 export interface CompanionPersona {
   /** Chosen by the companion itself at creation, never from the user. */
@@ -49,8 +39,6 @@ export interface CompanionPersona {
   catchphrase: string;
   backstory: string;
   favorites: Record<string, string>;
-  /** Glasses, freckles, a mole... Missing on older companions (derived from their id instead). */
-  look?: CompanionLook;
   /** Legacy flag from the first uniqueness check (voice + personality only). */
   registered?: boolean;
   /** True once this companion's name and personality are confirmed unique across all users. */
