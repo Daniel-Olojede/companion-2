@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { describeLook, lookFor } from '../services/appearance';
 import { CompanionIdentity, CompanionMood } from '../types';
 import { X, Play, Globe, WifiOff } from 'lucide-react';
 import { getRecommendedVoiceProfile } from '../services/voiceProfiles';
@@ -260,6 +261,9 @@ export const AutonomousHUD: React.FC<AutonomousHUDProps> = ({
                   <div className="text-[11px] text-slate-400">
                     {[persona.age ? `${persona.age}` : '', persona.gender === 'female' ? 'Female' : 'Male', persona.heritage].filter(Boolean).join(' · ')}
                   </div>
+                  {describeLook(lookFor(identity)) && (
+                    <div className="text-[11px] text-slate-400">Look: {describeLook(lookFor(identity))}</div>
+                  )}
                   <div className="text-slate-300">{persona.traits.join(' · ')}</div>
                   <div className="text-[11px] text-slate-400">Humour: {persona.humor}. Talks in {persona.speakingStyle}.</div>
                   <div className="text-[11px] text-slate-400">Loves {persona.likes.join(', ')}. Can&rsquo;t stand {persona.dislikes.join(' or ')}.</div>

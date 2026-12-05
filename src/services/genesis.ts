@@ -1,3 +1,4 @@
+import { describeLook, generateLook, lookFor } from './appearance';
 import { CompanionIdentity, CompanionPersona, CompanionPreferences, CompanionParameters } from '../types';
 import { mainVoices, blendVoices } from './voiceCatalog';
 
@@ -243,6 +244,7 @@ export function generatePersona(gender?: 'female' | 'male', userAge?: number): C
       music: pick(FAVORITE_MUSIC),
       'time of day': pick(FAVORITE_TIMES),
     },
+    look: generateLook(),
   };
 }
 
@@ -444,6 +446,9 @@ export function personaPrompt(identity: CompanionIdentity): string {
 - You love ${p.likes.join(', ')}. You can't stand ${p.dislikes.join(' or ')}.
 - Favourites: ${fav}.
 - A phrase you say now and then (not every message): "${p.catchphrase}"
-- Background: you ${p.backstory}.
+- Background: you ${p.backstory}.${(() => {
+    const look = describeLook(lookFor(identity));
+    return look ? `\n- Your face (as the user sees it on screen) has ${look}. Mention it only if asked about how you look.` : '';
+  })()}
 Bring these up only when they fit naturally, like a real person with their own tastes would.`;
 }
