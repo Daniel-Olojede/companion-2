@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { speechTag } from '../services/locale';
-import { useHostBadgeInset } from '../hooks/useHostBadgeInset';
 import { CurrentInteraction, CompanionIdentity } from '../types';
 import { ArrowUp, Mic, MicOff, Plus, Square } from 'lucide-react';
 
@@ -124,17 +123,13 @@ const InteractionStreamInner: React.FC<InteractionStreamProps> = ({
   };
 
   const primaryColor = identity.preferences.themeAuraHex || '#38bdf8';
-  const badgeInset = useHostBadgeInset();
 
   return (
     <div
       className="relative w-full max-w-2xl mx-auto px-4 z-20 flex flex-col gap-3"
-      // Sit just above the hosting badge (measured live), keyboard open or not.
-      style={{
-        paddingBottom: compact
-          ? `${Math.max(8, badgeInset + 6)}px`
-          : `max(calc(env(safe-area-inset-bottom, 0px) + 20px), ${badgeInset + 10}px)`,
-      }}
+      // Leave room at the bottom so the hosting badge never covers the message bar.
+      // While typing, the keyboard covers the badge area, so only a small gap is needed.
+      style={{ paddingBottom: compact ? '8px' : 'calc(env(safe-area-inset-bottom, 0px) + 64px)' }}
     >
       {/* Living Dialogue Manifestation */}
       <div className={`${compact ? "min-h-0" : "min-h-[90px]"} flex flex-col justify-end`}>
